@@ -303,17 +303,14 @@ public sealed class MainForm : Form
                     ? Color.White
                     : Theme.Text;
 
-                button.FlatAppearance.BorderSize = 0;
-
                 button.Font = new Font(
                     "Segoe UI",
                     10,
-                    selected
-                        ? FontStyle.Bold
-                        : FontStyle.Regular
+                    selected ? FontStyle.Bold : FontStyle.Regular
                 );
-            }
 
+                button.FlatAppearance.BorderSize = 0;
+            }
             content.Controls.Clear();
 
             page.Dock = DockStyle.Fill;
