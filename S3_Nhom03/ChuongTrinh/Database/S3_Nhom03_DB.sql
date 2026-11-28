@@ -100,5 +100,7 @@ CREATE INDEX IX_CTDH_DH ON ChiTietDonHang(MaDH);
 CREATE INDEX IX_PB_Lo ON PhanBoXuatLo(MaLo);
 CREATE INDEX IX_PB_CT ON PhanBoXuatLo(MaCTDH);
 GO
--- Bao cao N-X-T can thoi diem nhap, xuat, va bien dong hoan/huy neu phat sinh.
--- Chua khai bao logic xuat/huy/hoan kho tu dong de tranh ghi sai ton khi chua chot nghiep vu.
+
+
+INSERT INTO dbo.NhanVien (HoTen) VALUES (N'Lê Thị Ngọc Thảo');
+INSERT INTO dbo.TaiKhoan (TenTK, MatKhau, VaiTro, TT, MaNV) VALUES (N'admin', N'PBKDF2$210000$FINm0z5qfqlAvtk7iqpS0Q==$FClX7ULwzyMIfV7erLL5qKP0xtBg+rxMpkdETJr0xFw=', N'Admin', N'Hoạt động', 1);
