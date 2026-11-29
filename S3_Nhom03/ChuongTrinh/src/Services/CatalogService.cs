@@ -7,8 +7,8 @@ public static class CatalogService
         if(!AuthService.CanManageCatalog(a)) throw new UnauthorizedAccessException("Tài khoản không có quyền quản lý danh mục và sản phẩm.");
     }
     public static DataTable Categories(string search="") => Db.Table(
-        "SELECT MaDM AS [Mã DM],TenDM AS [Tên danh mục],MoTa AS [Mô tả],TT AS [Trạng thái] FROM DanhMuc WHERE TenDM LIKE @s ORDER BY MaDM DESC",
-        Db.P("@s","%"+search.Trim()+"%"));
+    "SELECT MaDM AS [Mã DM],TenDM AS [Tên danh mục],MoTa AS [Mô tả],TT AS [Trạng thái] FROM DanhMuc WHERE TenDM LIKE @s ORDER BY MaDM ASC",
+    Db.P("@s","%"+search.Trim()+"%"));
     public static DataTable CategoryOptions() => Db.Table("SELECT MaDM,TenDM FROM DanhMuc WHERE TT=N'Đang dùng' ORDER BY TenDM");
     public static DataTable Products(string search="") => Db.Table(@"
         SELECT sp.MaSP AS [Mã SP],sp.TenSP AS [Tên sản phẩm],sp.MaDM AS [Mã DM],dm.TenDM AS [Danh mục],
