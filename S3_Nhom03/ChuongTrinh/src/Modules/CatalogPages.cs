@@ -105,6 +105,30 @@ public sealed class ProductEditor:Form
         var cat=FormsUi.Combo();cat.DataSource=categories;cat.DisplayMember="TenDM";cat.ValueMember="MaDM";
         if(id is not null)cat.SelectedValue=Convert.ToInt32(row!["Mã DM"]);
         var image=FormsUi.Field(Val("Hình ảnh"),255);
+        string? selectedImageFile=null;
+        image.TextChanged+=(_,_)=>selectedImageFile=null;
+        var imageField=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty };
+        imageField.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        imageField.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,122));
+        imageField.Controls.Add(image,0,0);
+        var selectImage=Theme.Button("Chọn ảnh");
+        selectImage.Dock=DockStyle.Fill;selectImage.Margin=Padding.Empty;
+        selectImage.Click+=(_,_) =>
+        {
+            using var dialog=new OpenFileDialog
+            {
+                Title="Chọn ảnh sản phẩm",
+                Filter="Tệp hình ảnh (*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp)|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp",
+                CheckFileExists=true,
+                Multiselect=false
+            };
+            if(dialog.ShowDialog(this)==DialogResult.OK)
+            {
+                image.Text=Path.GetFileName(dialog.FileName);
+                selectedImageFile=dialog.FileName;
+            }
+        };
+        imageField.Controls.Add(selectImage,1,0);
         var ing=FormsUi.Field(Val("Thành phần"),3000);
         var desc=FormsUi.Field(Val("Mô tả"),3000);
         var weight=FormsUi.Field(Val("Trọng lượng (g)"));
@@ -113,12 +137,13 @@ public sealed class ProductEditor:Form
         var min=FormsUi.Field(id is null?"0":Val("Ngưỡng tồn"));
         var status=FormsUi.Combo();status.Items.AddRange(new[]{"Đang bán","Ẩn","Ngừng bán"});
         status.SelectedItem=id is null?"Đang bán":Val("Trạng thái");
-        var fields=new (string,Control)[]{("Tên sản phẩm *",name),("Danh mục *",cat),("Hình ảnh (đường dẫn)",image),
+        var fields=new (string,Control)[]{("Tên sản phẩm *",name),("Danh mục *",cat),("Hình ảnh (link/tệp)",imageField),
             ("Thành phần",ing),("Mô tả",desc),("Trọng lượng (g)",weight),("Giá bán *",price),("HSD (ngày)",hsd),
             ("Ngưỡng tồn *",min),("Trạng thái",status)};
         for(int i=0;i<fields.Length;i++)FormsUi.AddField(ui,i+1,fields[i].Item1,fields[i].Item2);
         var b=FormsUi.SaveButton(ui,11,()=>
         {
+            string? copiedImageFile=null;
             try
             {
                 if(cat.SelectedValue is null || !decimal.TryParse(price.Text,out decimal cost) ||
@@ -127,13 +152,44 @@ public sealed class ProductEditor:Form
                     decimal.TryParse(weight.Text,out decimal w)?w:throw new ArgumentException("Trọng lượng phải là số.");
                 int? days=string.IsNullOrWhiteSpace(hsd.Text)?null:
                     int.TryParse(hsd.Text,out int d)?d:throw new ArgumentException("HSD phải là số nguyên.");
+                string imagePath=selectedImageFile is null?image.Text:StoreProductImage(selectedImageFile);
+                if(selectedImageFile is not null)copiedImageFile=Path.Combine(ProductImageDirectory(),Path.GetFileName(imagePath));
                 CatalogService.SaveProduct(account,new CatalogService.ProductInput(id,name.Text,Convert.ToInt32(cat.SelectedValue),
-                    image.Text,ing.Text,desc.Text,g,cost,days,low,status.Text));
+                    imagePath,ing.Text,desc.Text,g,cost,days,low,status.Text));
+                copiedImageFile=null;
                 DialogResult=DialogResult.OK;Close();
             }
-            catch(Exception ex){FormsUi.Error(ex);}
+            catch(Exception ex)
+            {
+                if(copiedImageFile is not null)
+                {
+                    try{File.Delete(copiedImageFile);}
+                    catch(Exception cleanupError)
+                    {
+                        FormsUi.Error(new AggregateException("Lưu sản phẩm thất bại và không thể dọn ảnh đã sao chép.",ex,cleanupError));
+                        return;
+                    }
+                }
+                FormsUi.Error(ex);
+            }
         });
         AcceptButton=b;
+        string ProductImageDirectory()
+        {
+            DirectoryInfo? projectDirectory=new(AppContext.BaseDirectory);
+            while(projectDirectory is not null && !File.Exists(Path.Combine(projectDirectory.FullName,"OOAD.Bakery.csproj")))
+                projectDirectory=projectDirectory.Parent;
+            return Path.Combine(projectDirectory?.FullName??AppContext.BaseDirectory,"Images","Products");
+        }
+        string StoreProductImage(string sourcePath)
+        {
+            string relativePath=Path.Combine("Images","Products",$"{Guid.NewGuid():N}{Path.GetExtension(sourcePath)}");
+            string imageDirectory=ProductImageDirectory();
+            string destinationPath=Path.Combine(imageDirectory,Path.GetFileName(relativePath));
+            Directory.CreateDirectory(imageDirectory);
+            File.Copy(sourcePath,destinationPath);
+            return relativePath;
+        }
         string Val(string key)=>row is null || row[key]==DBNull.Value?"":Convert.ToString(row[key])??"";
     }
 }
