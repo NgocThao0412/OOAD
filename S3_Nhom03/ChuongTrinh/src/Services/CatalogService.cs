@@ -27,7 +27,54 @@ public static class CatalogService
         if(status is not ("Đang dùng" or "Ngừng dùng")) throw new ArgumentException("Trạng thái danh mục không hợp lệ.");
         if(Convert.ToInt32(Db.Scalar("SELECT COUNT(*) FROM DanhMuc WHERE TenDM=@n AND (@id IS NULL OR MaDM<>@id)",
             Db.P("@n",name),Db.P("@id",id)))>0) throw new ArgumentException("Tên danh mục đã tồn tại.");
-        if(id is null) Db.Run("INSERT INTO DanhMuc(TenDM,MoTa,TT) VALUES(@n,@m,@t)",Db.P("@n",name),Db.P("@m",description),Db.P("@t",status));
+        
+if (id is null)
+{
+    Db.Transaction((conn, tx) =>
+    {
+        Db.CommandScalar(conn, tx,
+            "SELECT COUNT_BIG(*) FROM dbo.DanhMuc WITH (TABLOCKX, HOLDLOCK)");
+
+        int newId = Convert.ToInt32(
+            Db.CommandScalar(conn, tx, @"
+                SELECT MIN(c.MaDM)
+                FROM (
+                    SELECT CAST(1 AS BIGINT) AS MaDM
+                    UNION ALL
+                    SELECT CAST(MaDM AS BIGINT) + 1
+                    FROM dbo.DanhMuc
+                    WHERE MaDM >= 1
+                ) c
+                WHERE NOT EXISTS (
+                    SELECT 1
+                    FROM dbo.DanhMuc d
+                    WHERE d.MaDM = c.MaDM
+                )
+            "));
+
+        Db.CommandRun(conn, tx, @"
+            SET IDENTITY_INSERT dbo.DanhMuc ON;
+
+            BEGIN TRY
+                INSERT INTO dbo.DanhMuc
+                    (MaDM, TenDM, MoTa, TT)
+                VALUES (@id, @n, @m, @t);
+            END TRY
+            BEGIN CATCH
+                SET IDENTITY_INSERT dbo.DanhMuc OFF;
+                THROW;
+            END CATCH;
+
+            SET IDENTITY_INSERT dbo.DanhMuc OFF;
+        ",
+            Db.P("@id", newId),
+            Db.P("@n", name),
+            Db.P("@m", description),
+            Db.P("@t", status));
+
+        return newId;
+    });
+}
         else if(Db.Run("UPDATE DanhMuc SET TenDM=@n,MoTa=@m,TT=@t WHERE MaDM=@id",Db.P("@n",name),Db.P("@m",description),Db.P("@t",status),Db.P("@id",id))==0)
             throw new InvalidOperationException("Danh mục không còn tồn tại.");
     }
