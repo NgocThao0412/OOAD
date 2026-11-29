@@ -6,30 +6,34 @@ public sealed class CatalogPage : UserControl
 {
     private readonly Account account;
     private readonly bool products;
-    private readonly TextBox filter=Theme.TextInput(320);
+    private readonly TextBox filter=Theme.TextInput(270);
     private readonly DataGridView grid=Theme.Grid();
-    private readonly Button create=Theme.Button("+ Thêm",true),edit=Theme.Button("Sửa"),delete=Theme.Button("Xóa / Ẩn");
+    private readonly Button create=Theme.Button("+ Thêm",true),edit=Theme.Button("Sửa"),
+        details=Theme.Button("Xem chi tiết"),delete=Theme.Button("Xóa / Ẩn");
     public CatalogPage(Account a,bool isProducts)
     {
         account=a;products=isProducts;Dock=DockStyle.Fill;BackColor=Theme.Background;
         var layout=new TableLayoutPanel { Dock=DockStyle.Fill,RowCount=3,Padding=new Padding(14),ColumnCount=1 };
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute,65));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,54));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,88));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         Controls.Add(layout);
         layout.Controls.Add(FormsUi.Title(products?"Quản lý sản phẩm bánh":"Quản lý danh mục sản phẩm"),0,0);
-        var toolbar=new FlowLayoutPanel {Dock=DockStyle.Fill,FlowDirection=FlowDirection.LeftToRight,WrapContents=false};
+        var toolbar=new FlowLayoutPanel {Dock=DockStyle.Fill,FlowDirection=FlowDirection.LeftToRight,WrapContents=true};
         filter.PlaceholderText=products?"Tìm sản phẩm hoặc danh mục...":"Tìm tên danh mục...";
         toolbar.Controls.Add(filter);toolbar.Controls.Add(Theme.Button("Tìm kiếm"));
         var search=(Button)toolbar.Controls[1];search.Click+=(_,_)=>Reload();
         var refresh=Theme.Button("Làm mới");refresh.Click+=(_,_)=>{filter.Clear();Reload();};toolbar.Controls.Add(refresh);
-        toolbar.Controls.Add(create);toolbar.Controls.Add(edit);toolbar.Controls.Add(delete);
+        toolbar.Controls.Add(create);toolbar.Controls.Add(edit);
+        if(products)toolbar.Controls.Add(details);
+        toolbar.Controls.Add(delete);
         layout.Controls.Add(toolbar,0,1);
         layout.Controls.Add(grid,0,2);
         bool canWrite=AuthService.CanManageCatalog(account);
-        create.Enabled=edit.Enabled=delete.Enabled=canWrite;
+        create.Enabled=edit.Enabled=delete.Enabled=details.Enabled=canWrite;
         create.Click+=(_,_)=>OpenEditor(null);
         edit.Click+=(_,_)=>{if(Selected() is DataRowView row)OpenEditor(row);};
+        details.Click+=(_,_)=>OpenDetails();
         delete.Click+=(_,_)=>Delete();
         filter.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;Reload();}};
         grid.CellDoubleClick+=(_,_)=>{if(canWrite && Selected() is DataRowView row) OpenEditor(row);};
@@ -59,6 +63,17 @@ public sealed class CatalogPage : UserControl
         }
         catch(Exception ex){FormsUi.Error(ex);}
     }
+    private void OpenDetails()
+    {
+        var row=Selected();
+        if(row is null){MessageBox.Show("Chọn một sản phẩm trước.");return;}
+        try
+        {
+            using var dialog=new ProductDetailsForm(CatalogService.GetProductDetails(account,Convert.ToInt32(row["Mã SP"])));
+            dialog.ShowDialog(FindForm());
+        }
+        catch(Exception ex){FormsUi.Error(ex);}
+    }
     private void Delete()
     {
         var row=Selected();if(row is null){MessageBox.Show("Chọn một dòng trước.");return;}
@@ -70,6 +85,64 @@ public sealed class CatalogPage : UserControl
             MessageBox.Show(text,"Kết quả");Reload();
         }
         catch(Exception ex){FormsUi.Error(ex);}
+    }
+}
+public sealed class ProductDetailsForm:Form
+{
+    public ProductDetailsForm(CatalogService.ProductInfo product)
+    {
+        Text="Chi tiết sản phẩm";
+        StartPosition=FormStartPosition.CenterParent;
+        Size=new Size(720,760);
+        MinimumSize=new Size(620,650);
+        BackColor=Theme.Background;
+
+        var layout=new TableLayoutPanel
+        {
+            Dock=DockStyle.Fill,Padding=new Padding(22),ColumnCount=2,RowCount=14,AutoScroll=true
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,150));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        Controls.Add(layout);
+
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,48));
+        layout.Controls.Add(FormsUi.Title("Chi tiết sản phẩm"),0,0);
+        layout.SetColumnSpan(layout.GetControlFromPosition(0,0)!,2);
+        int nextRow=1;
+        AddValue("Mã sản phẩm",product.Id.ToString());
+        AddValue("Tên sản phẩm",product.Name);
+        AddValue("Danh mục",product.Category);
+        AddValue("Hình ảnh",product.Image);
+        AddValue("Thành phần",product.Ingredients,true);
+        AddValue("Mô tả",product.Description,true);
+        AddValue("Trọng lượng (g)",product.Weight?.ToString("N2")??"Chưa cập nhật");
+        AddValue("Giá bán",product.Price.ToString("N0"));
+        AddValue("HSD (ngày)",product.ShelfLife?.ToString()??"Chưa cập nhật");
+        AddValue("Ngưỡng tồn",product.LowStock.ToString());
+        AddValue("Tồn hiện tại",product.CurrentStock.ToString());
+        AddValue("Trạng thái",product.Status);
+
+        var close=Theme.Button("Đóng");
+        close.Click+=(_,_)=>Close();
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,50));
+        layout.Controls.Add(close,1,13);
+        CancelButton=close;
+
+        void AddValue(string label,string value,bool multiline=false)
+        {
+            int row=nextRow++;
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,multiline?82:42));
+            layout.Controls.Add(Theme.Label(label),0,row);
+            var field=new TextBox
+            {
+                Text=string.IsNullOrEmpty(value)?"Chưa cập nhật":value,
+                ReadOnly=true,Multiline=multiline,Dock=DockStyle.Fill,
+                ScrollBars=multiline?ScrollBars.Vertical:ScrollBars.None,
+                BorderStyle=BorderStyle.FixedSingle,Font=new Font("Segoe UI",10),
+                BackColor=Color.White,ForeColor=Theme.Text
+            };
+            layout.Controls.Add(field,1,row);
+        }
     }
 }
 public sealed class CategoryEditor:Form
@@ -98,7 +171,7 @@ public sealed class ProductEditor:Form
     public ProductEditor(Account account,DataRowView? row)
     {
         int? id=row is null?null:Convert.ToInt32(row["Mã SP"]);
-        var categories=CatalogService.CategoryOptions();
+        var categories=CatalogService.CategoryOptions(id is null?null:Convert.ToInt32(row!["Mã DM"]));
         if(categories.Rows.Count==0)throw new InvalidOperationException("Hãy tạo danh mục đang dùng trước khi thêm sản phẩm.");
         var ui=FormsUi.EditorLayout(this,id is null?"Thêm sản phẩm":"Sửa sản phẩm",10);
         var name=FormsUi.Field(Val("Tên sản phẩm"),150);
