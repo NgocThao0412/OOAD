@@ -120,7 +120,7 @@ public sealed class ContactsPage:UserControl
                 RowCount=7
             };
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute,48));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,120));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,155));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute,30));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent,48));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute,30));
