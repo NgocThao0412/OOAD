@@ -20,6 +20,8 @@ public sealed class StockPage : UserControl
     public StockPage(Account account)
     {
         this.account = account;
+        if (account.Role != "Admin")
+            throw new UnauthorizedAccessException("Chỉ Admin được xem tồn kho và cảnh báo.");
         Dock = DockStyle.Fill;
         BackColor = Theme.Background;
 
@@ -96,7 +98,7 @@ public sealed class StockPage : UserControl
         try
         {
             int selectedId = Selected() is DataRowView old ? Convert.ToInt32(old["MaSP"]) : 0;
-            DataTable stocks = StockService.ListStocks();
+            DataTable stocks = StockService.ListStocks(account);
             var view = stocks.DefaultView;
             if (warningsOnly) view.RowFilter = "CanhBao <> 'Bình thường'";
             grid.DataSource = view;
@@ -171,7 +173,7 @@ public sealed class StockPage : UserControl
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 48));
             layout.Controls.Add(FormsUi.Title($"Lô FIFO – {productName}"), 0, 0);
             var lots = Theme.Grid();
-            lots.DataSource = StockService.LotsForProduct(productId);
+            lots.DataSource = StockService.LotsForProduct(account, productId);
             lots.ColumnHeadersDefaultCellStyle.WrapMode = DataGridViewTriState.True;
             foreach (DataGridViewColumn col in lots.Columns)
             {

@@ -286,7 +286,7 @@ public sealed class DeliveryPage : UserControl
                         if (oldStatus == "Đang giao" && string.IsNullOrWhiteSpace(assigned))
                             throw new InvalidOperationException("Phiếu đang giao phải có người giao hàng.");
                         int cancelledOrder = Convert.ToInt32(Db.CommandScalar(conn, tx, @"
-                            SELECT COUNT(*) FROM DonHang WHERE TTDon<>N'Đã xử lý'
+                            SELECT COUNT(*) FROM DonHang WHERE TTDon NOT IN (N'Đã xử lý', N'Đang giao', N'Đã phân công vận chuyển')
                               AND MaDH=(SELECT MaDH FROM GiaoNhan WHERE MaGN=@id)", Db.P("@id", deliveryId)));
                         if (cancelledOrder != 0)
                             throw new InvalidOperationException("Đơn hàng không ở trạng thái Đã xử lý, không thể sửa vận chuyển.");
@@ -388,7 +388,7 @@ public sealed class DeliveryPage : UserControl
                         if (string.IsNullOrWhiteSpace(storedCourier))
                             throw new InvalidOperationException("Phiếu giao nhận chưa được phân công người giao.");
                         int cancelled = Convert.ToInt32(Db.CommandScalar(conn, tx, @"
-                            SELECT COUNT(*) FROM DonHang WHERE TTDon<>N'Đã xử lý'
+                            SELECT COUNT(*) FROM DonHang WHERE TTDon NOT IN (N'Đã xử lý', N'Đang giao', N'Đã phân công vận chuyển')
                               AND MaDH=(SELECT MaDH FROM GiaoNhan WHERE MaGN=@id)", Db.P("@id", deliveryId)));
                         if (cancelled > 0) throw new InvalidOperationException("Đơn hàng không ở trạng thái Đã xử lý, không thể cập nhật giao nhận.");
                         if (newStatus == "Giao thành công")
@@ -410,16 +410,24 @@ public sealed class DeliveryPage : UserControl
                             Db.P("@reason", newStatus == "Giao thất bại" ? failReason : null),
                             Db.P("@id", deliveryId));
 
-                        if (newStatus == "Giao thành công")
-                            Db.CommandRun(conn, tx, @"
-                                UPDATE DonHang
-                                SET NgayGiao=SYSDATETIME(),
-                                    TTThanhToan=CASE WHEN PTTT=N'COD'
-                                                     AND TTThanhToan=N'Chưa thanh toán'
-                                                     AND TongTien=@cod THEN N'Đã thanh toán'
-                                                     ELSE TTThanhToan END
-                                WHERE MaDH=(SELECT MaDH FROM GiaoNhan WHERE MaGN=@id)",
-                                Db.P("@id", deliveryId), Db.P("@cod", collected));
+                        // UC7.2: status of DonHang follows each shipping milestone.
+                        // Keep the delivery history in LichSuGiaoNhan (below) in this transaction.
+                        int changedOrder = Db.CommandRun(conn, tx, @"
+                            UPDATE dbo.DonHang SET
+                                TTDon=@orderStatus,
+                                NgayGiao=CASE WHEN @newStatus=N'Giao thành công'
+                                             THEN SYSDATETIME() ELSE NgayGiao END,
+                                TTThanhToan=CASE WHEN @newStatus=N'Giao thành công'
+                                                      AND PTTT=N'COD'
+                                                      AND TTThanhToan=N'Chưa thanh toán'
+                                                      AND TongTien=@cod THEN N'Đã thanh toán'
+                                                 ELSE TTThanhToan END
+                            WHERE MaDH=(SELECT MaDH FROM dbo.GiaoNhan WHERE MaGN=@id)
+                              AND TTDon IN (N'Đã xử lý', N'Đang giao', N'Đã phân công vận chuyển')",
+                            Db.P("@orderStatus", newStatus), Db.P("@newStatus", newStatus),
+                            Db.P("@id", deliveryId), Db.P("@cod", collected));
+                        if (changedOrder != 1)
+                            throw new InvalidOperationException("Đơn hàng không còn đủ điều kiện cập nhật giao nhận.");
 
                         string note = newStatus == "Giao thành công"
                             ? $"Giao thành công; COD thực thu: {collected:N0} đ"

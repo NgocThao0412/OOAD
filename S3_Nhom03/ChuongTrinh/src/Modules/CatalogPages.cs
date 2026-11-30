@@ -208,6 +208,8 @@ public sealed class ProductEditor:Form
         var price=FormsUi.Field(Val("Giá bán"));
         var hsd=FormsUi.Field(Val("HSD (ngày)"));
         var min=FormsUi.Field(id is null?"0":Val("Ngưỡng tồn"));
+        min.ReadOnly = account.Role != "Admin";
+        min.TabStop = account.Role == "Admin";
         var status=FormsUi.Combo();status.Items.AddRange(new[]{"Đang bán","Ẩn","Ngừng bán"});
         status.SelectedItem=id is null?"Đang bán":Val("Trạng thái");
         var fields=new (string,Control)[]{("Tên sản phẩm *",name),("Danh mục *",cat),("Hình ảnh (link/tệp)",imageField),

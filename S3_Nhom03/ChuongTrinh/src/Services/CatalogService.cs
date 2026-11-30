@@ -167,6 +167,19 @@ public static class CatalogService
     {
         Demand(a);
         string name = p.Name.Trim();
+        if (a.Role != "Admin")
+        {
+            if (p.Id is null && p.LowStock != 0)
+                throw new UnauthorizedAccessException("Chỉ Admin được đặt ngưỡng tồn kho.");
+            if (p.Id is int productId)
+            {
+                object? threshold = Db.Scalar("SELECT NguongTon FROM SanPham WHERE MaSP=@id", Db.P("@id", productId));
+                if (threshold is null)
+                    throw new InvalidOperationException("Sản phẩm không còn tồn tại.");
+                if (Convert.ToInt32(threshold) != p.LowStock)
+                    throw new UnauthorizedAccessException("Chỉ Admin được thay đổi ngưỡng tồn kho.");
+            }
+        }
         if (name.Length is < 1 or > 150) throw new ArgumentException("Tên sản phẩm phải từ 1 đến 150 ký tự.");
         if (p.Price < 0 || p.Weight is <= 0 || p.ShelfLife is <= 0 || p.LowStock < 0) throw new ArgumentException("Giá bán, trọng lượng, HSD hoặc ngưỡng tồn không hợp lệ.");
         if (p.Image.Length > 255) throw new ArgumentException("Đường dẫn hình ảnh tối đa 255 ký tự.");
@@ -174,10 +187,17 @@ public static class CatalogService
         if (Convert.ToInt32(Db.Scalar("SELECT COUNT(*) FROM DanhMuc WHERE MaDM=@id AND TT=N'Đang dùng'", Db.P("@id", p.CategoryId))) == 0)
             throw new ArgumentException("Danh mục không tồn tại hoặc đã ngừng dùng.");
         const string values = "TenSP=@n,MaDM=@dm,HinhAnh=@h,ThanhPhan=@tp,MoTa=@m,TrongLuong=@w,GiaBan=@g,HSD=@hs,NguongTon=@nt,TT=@tt";
+        const string valuesNoThreshold = "TenSP=@n,MaDM=@dm,HinhAnh=@h,ThanhPhan=@tp,MoTa=@m,TrongLuong=@w,GiaBan=@g,HSD=@hs,TT=@tt";
         var args = new[]{Db.P("@n",name),Db.P("@dm",p.CategoryId),Db.P("@h",NullIfEmpty(p.Image)),Db.P("@tp",NullIfEmpty(p.Ingredients)),
             Db.P("@m",NullIfEmpty(p.Description)),Db.P("@w",p.Weight),Db.P("@g",p.Price),Db.P("@hs",p.ShelfLife),Db.P("@nt",p.LowStock),Db.P("@tt",p.Status),Db.P("@id",p.Id)};
-        if (p.Id is null) Db.Run("INSERT INTO SanPham(TenSP,MaDM,HinhAnh,ThanhPhan,MoTa,TrongLuong,GiaBan,HSD,NguongTon,TT) VALUES(@n,@dm,@h,@tp,@m,@w,@g,@hs,@nt,@tt)", args);
-        else if (Db.Run("UPDATE SanPham SET " + values + " WHERE MaSP=@id", args) == 0)
+        if (p.Id is null)
+        {
+            if (a.Role == "Admin")
+                Db.Run("INSERT INTO SanPham(TenSP,MaDM,HinhAnh,ThanhPhan,MoTa,TrongLuong,GiaBan,HSD,NguongTon,TT) VALUES(@n,@dm,@h,@tp,@m,@w,@g,@hs,@nt,@tt)", args);
+            else
+                Db.Run("INSERT INTO SanPham(TenSP,MaDM,HinhAnh,ThanhPhan,MoTa,TrongLuong,GiaBan,HSD,TT) VALUES(@n,@dm,@h,@tp,@m,@w,@g,@hs,@tt)", args);
+        }
+        else if (Db.Run("UPDATE SanPham SET " + (a.Role == "Admin" ? values : valuesNoThreshold) + " WHERE MaSP=@id", args) != 1)
             throw new InvalidOperationException("Sản phẩm không còn tồn tại.");
     }
     private static object? NullIfEmpty(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
