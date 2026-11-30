@@ -150,21 +150,48 @@ public static class CatalogService
         else if (Db.Run("UPDATE DanhMuc SET TenDM=@n,MoTa=@m,TT=@t WHERE MaDM=@id", Db.P("@n", name), Db.P("@m", description), Db.P("@t", status), Db.P("@id", id)) == 0)
             throw new InvalidOperationException("Danh mục không còn tồn tại.");
     }
+
     public static string DeleteCategory(Account a, int id)
     {
         Demand(a);
+
         return Db.Transaction((conn, tx) =>
         {
-            int count = Convert.ToInt32(Db.CommandScalar(conn, tx, "SELECT COUNT(*) FROM SanPham WHERE MaDM=@id", Db.P("@id", id)));
+            int count = Convert.ToInt32(
+                Db.CommandScalar(conn, tx,
+                    @"SELECT COUNT(*)
+                  FROM SanPham
+                  WHERE MaDM = @id",
+                    Db.P("@id", id)));
+
             if (count > 0)
             {
-                Db.CommandRun(conn, tx, "UPDATE DanhMuc SET TT=N'Ngừng dùng' WHERE MaDM=@id", Db.P("@id", id));
-                return "Danh mục có sản phẩm nên đã ngừng dùng, không xóa dữ liệu liên quan.";
+                int updated = Db.CommandRun(conn, tx,
+                    @"UPDATE DanhMuc
+                  SET TT = N'Ngừng dùng'
+                  WHERE MaDM = @id",
+                    Db.P("@id", id));
+
+                if (updated != 1)
+                    throw new InvalidOperationException(
+                        "Danh mục không còn tồn tại.");
+
+                return "Danh mục đã có sản phẩm nên được chuyển sang Ngừng dùng.";
             }
-            Db.CommandRun(conn, tx, "DELETE FROM DanhMuc WHERE MaDM=@id", Db.P("@id", id));
+
+            int deleted = Db.CommandRun(conn, tx,
+                @"DELETE FROM DanhMuc
+              WHERE MaDM = @id",
+                Db.P("@id", id));
+
+            if (deleted != 1)
+                throw new InvalidOperationException(
+                    "Danh mục không còn tồn tại.");
+
             return "Đã xóa danh mục chưa có sản phẩm.";
         });
     }
+
     public sealed record ProductInput(int? Id, string Name, int CategoryId, string Image, string Ingredients, string Description,
         decimal? Weight, decimal Price, int? ShelfLife, int LowStock, string Status);
     public static void SaveProduct(Account a, ProductInput p)
@@ -189,8 +216,28 @@ public static class CatalogService
         if (p.Image.Length > 255) throw new ArgumentException("Đường dẫn hình ảnh tối đa 255 ký tự.");
         if (p.Status is not ("Đang bán" or "Ẩn"))
             throw new ArgumentException("Trạng thái không hợp lệ.");
-        if (Convert.ToInt32(Db.Scalar("SELECT COUNT(*) FROM DanhMuc WHERE MaDM=@id AND TT=N'Đang dùng'", Db.P("@id", p.CategoryId))) == 0)
-            throw new ArgumentException("Danh mục không tồn tại hoặc đã ngừng dùng.");
+        int validCategory = Convert.ToInt32(Db.Scalar(
+    @"SELECT COUNT(*)
+      FROM DanhMuc
+      WHERE MaDM = @categoryId
+        AND (
+            TT = N'Đang dùng'
+            OR (
+                @productId IS NOT NULL
+                AND MaDM = (
+                    SELECT MaDM
+                    FROM SanPham
+                    WHERE MaSP = @productId
+                )
+            )
+        )",
+    Db.P("@categoryId", p.CategoryId),
+    Db.P("@productId", p.Id)
+));
+
+        if (validCategory == 0)
+            throw new ArgumentException(
+                "Danh mục không tồn tại hoặc đã ngừng dùng.");
         const string values = "TenSP=@n,MaDM=@dm,HinhAnh=@h,ThanhPhan=@tp,MoTa=@m,TrongLuong=@w,GiaBan=@g,HSD=@hs,NguongTon=@nt,TT=@tt";
         const string valuesNoThreshold = "TenSP=@n,MaDM=@dm,HinhAnh=@h,ThanhPhan=@tp,MoTa=@m,TrongLuong=@w,GiaBan=@g,HSD=@hs,TT=@tt";
         var args = new[]{Db.P("@n",name),Db.P("@dm",p.CategoryId),Db.P("@h",NullIfEmpty(p.Image)),Db.P("@tp",NullIfEmpty(p.Ingredients)),

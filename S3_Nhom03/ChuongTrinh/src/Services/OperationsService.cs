@@ -1,35 +1,43 @@
 using System.Data;
 using Microsoft.Data.SqlClient;
 namespace OOAD.Bakery.Services;
+
 public static class OperationsService
 {
     private static void Demand(Account user)
     {
-        if(!AuthService.CanManageCatalog(user))throw new UnauthorizedAccessException("Không có quyền thực hiện nghiệp vụ này.");
+        if (!AuthService.CanManageCatalog(user)) throw new UnauthorizedAccessException("Không có quyền thực hiện nghiệp vụ này.");
     }
-    public static DataTable Suppliers()=>Db.Table("SELECT MaNCC,TenNCC FROM NhaCungCap ORDER BY TenNCC");
-    public static DataTable Customers()=>Db.Table("SELECT MaKH,HoTen FROM KhachHang ORDER BY HoTen");
-    public static DataTable Products()=>Db.Table("SELECT MaSP,TenSP,GiaBan FROM SanPham WHERE TT=N'Đang bán' ORDER BY TenSP");
-    public static int Receive(Account user,int supplierId,int productId,int quantity,decimal cost,DateTime expiry)
+    public static DataTable Suppliers() => Db.Table("SELECT MaNCC,TenNCC FROM NhaCungCap ORDER BY TenNCC");
+    public static DataTable Customers() => Db.Table("SELECT MaKH,HoTen FROM KhachHang ORDER BY HoTen");
+    public static DataTable Products() => Db.Table(@"
+    SELECT sp.MaSP, sp.TenSP, sp.GiaBan
+    FROM SanPham sp
+    INNER JOIN DanhMuc dm ON sp.MaDM = dm.MaDM
+    WHERE sp.TT = N'Đang bán'
+      AND dm.TT = N'Đang dùng'
+    ORDER BY sp.TenSP
+");
+    public static int Receive(Account user, int supplierId, int productId, int quantity, decimal cost, DateTime expiry)
     {
         Demand(user);
-        if(quantity<=0 || cost<0 || expiry.Date<DateTime.Today)throw new ArgumentException("Số lượng, giá vốn hoặc hạn sử dụng không hợp lệ.");
-        return Db.Transaction((conn,tx)=>
+        if (quantity <= 0 || cost < 0 || expiry.Date < DateTime.Today) throw new ArgumentException("Số lượng, giá vốn hoặc hạn sử dụng không hợp lệ.");
+        return Db.Transaction((conn, tx) =>
         {
-            if(Convert.ToInt32(Db.CommandScalar(conn,tx,"SELECT COUNT(*) FROM NhaCungCap WHERE MaNCC=@id",Db.P("@id",supplierId)))==0)
+            if (Convert.ToInt32(Db.CommandScalar(conn, tx, "SELECT COUNT(*) FROM NhaCungCap WHERE MaNCC=@id", Db.P("@id", supplierId))) == 0)
                 throw new ArgumentException("Nhà cung cấp không tồn tại.");
-            if(Convert.ToInt32(Db.CommandScalar(conn,tx,"SELECT COUNT(*) FROM SanPham WHERE MaSP=@id AND TT=N'Đang bán'",Db.P("@id",productId)))==0)
+            if (Convert.ToInt32(Db.CommandScalar(conn, tx, "SELECT COUNT(*) FROM SanPham WHERE MaSP=@id AND TT=N'Đang bán'", Db.P("@id", productId))) == 0)
                 throw new ArgumentException("Sản phẩm không tồn tại hoặc đã ngừng bán.");
-            DateTime now=DateTime.Now;
-            int receipt=Convert.ToInt32(Db.CommandScalar(conn,tx,
+            DateTime now = DateTime.Now;
+            int receipt = Convert.ToInt32(Db.CommandScalar(conn, tx,
                 "INSERT INTO PhieuNhapKho(NgayNhap,MaNCC,MaNV,TongTien,TT) OUTPUT INSERTED.MaPN VALUES(@now,@supplier,@employee,@total,N'Hoàn tất')",
-                Db.P("@now",now),Db.P("@supplier",supplierId),Db.P("@employee",user.EmployeeId),Db.P("@total",quantity*cost)));
-            int line=Convert.ToInt32(Db.CommandScalar(conn,tx,
+                Db.P("@now", now), Db.P("@supplier", supplierId), Db.P("@employee", user.EmployeeId), Db.P("@total", quantity * cost)));
+            int line = Convert.ToInt32(Db.CommandScalar(conn, tx,
                 "INSERT INTO ChiTietPhieuNhap(MaPN,MaSP,SLNhap,GiaVon) OUTPUT INSERTED.MaCTPN VALUES(@pn,@sp,@q,@cost)",
-                Db.P("@pn",receipt),Db.P("@sp",productId),Db.P("@q",quantity),Db.P("@cost",cost)));
-            Db.CommandRun(conn,tx,@"INSERT INTO LoHang(MaCTPN,MaSP,NgayNhap,NgayHetHan,SLNhap,SLCon,GiaVon)
-                VALUES(@line,@sp,@now,@expiry,@q,@q,@cost)",Db.P("@line",line),Db.P("@sp",productId),
-                Db.P("@now",now),Db.P("@expiry",expiry.Date.AddDays(1).AddTicks(-1)),Db.P("@q",quantity),Db.P("@cost",cost));
+                Db.P("@pn", receipt), Db.P("@sp", productId), Db.P("@q", quantity), Db.P("@cost", cost)));
+            Db.CommandRun(conn, tx, @"INSERT INTO LoHang(MaCTPN,MaSP,NgayNhap,NgayHetHan,SLNhap,SLCon,GiaVon)
+                VALUES(@line,@sp,@now,@expiry,@q,@q,@cost)", Db.P("@line", line), Db.P("@sp", productId),
+                Db.P("@now", now), Db.P("@expiry", expiry.Date.AddDays(1).AddTicks(-1)), Db.P("@q", quantity), Db.P("@cost", cost));
             return receipt;
         });
     }
@@ -48,169 +56,169 @@ public static class OperationsService
             WHERE (@q=N'' OR CONVERT(nvarchar(20),pn.MaPN)=@q OR CONVERT(nvarchar(20),pn.MaNCC)=@q OR n.TenNCC LIKE @name)
               AND (@start IS NULL OR pn.NgayNhap>=@start)
               AND (@end IS NULL OR pn.NgayNhap<@end)
-            ORDER BY pn.MaPN ASC", Db.P("@q",q),Db.P("@name","%"+q+"%"),
-            new SqlParameter("@start",SqlDbType.DateTime2){Value=(object?)start?.Date??DBNull.Value},
-            new SqlParameter("@end",SqlDbType.DateTime2){Value=(object?)end?.Date.AddDays(1)??DBNull.Value});
+            ORDER BY pn.MaPN ASC", Db.P("@q", q), Db.P("@name", "%" + q + "%"),
+            new SqlParameter("@start", SqlDbType.DateTime2) { Value = (object?)start?.Date ?? DBNull.Value },
+            new SqlParameter("@end", SqlDbType.DateTime2) { Value = (object?)end?.Date.AddDays(1) ?? DBNull.Value });
     }
     private static ReceiptInfo ReadReceipt(SqlConnection conn, SqlTransaction tx, int id)
     {
         int supplier; string supplierName, employee, status; DateTime date; decimal total;
-        using(var cmd=new SqlCommand(@"SELECT pn.MaNCC,n.TenNCC,nv.HoTen,pn.NgayNhap,pn.TongTien,pn.TT
+        using (var cmd = new SqlCommand(@"SELECT pn.MaNCC,n.TenNCC,nv.HoTen,pn.NgayNhap,pn.TongTien,pn.TT
             FROM PhieuNhapKho pn WITH (UPDLOCK,HOLDLOCK) JOIN NhaCungCap n ON n.MaNCC=pn.MaNCC
-            JOIN NhanVien nv ON nv.MaNV=pn.MaNV WHERE pn.MaPN=@id",conn,tx))
+            JOIN NhanVien nv ON nv.MaNV=pn.MaNV WHERE pn.MaPN=@id", conn, tx))
         {
-            cmd.Parameters.Add(Db.P("@id",id)); using var rd=cmd.ExecuteReader();
-            if(!rd.Read())throw new InvalidOperationException("Phiếu nhập không tồn tại.");
-            supplier=rd.GetInt32(0);supplierName=rd.GetString(1);employee=rd.GetString(2);
-            date=rd.GetDateTime(3);total=rd.GetDecimal(4);status=rd.GetString(5);
+            cmd.Parameters.Add(Db.P("@id", id)); using var rd = cmd.ExecuteReader();
+            if (!rd.Read()) throw new InvalidOperationException("Phiếu nhập không tồn tại.");
+            supplier = rd.GetInt32(0); supplierName = rd.GetString(1); employee = rd.GetString(2);
+            date = rd.GetDateTime(3); total = rd.GetDecimal(4); status = rd.GetString(5);
         }
-        var lines=new List<ReceiptLine>();
-        using(var cmd=new SqlCommand(@"SELECT ct.MaCTPN,ct.MaSP,s.TenSP,ct.SLNhap,ct.GiaVon,
+        var lines = new List<ReceiptLine>();
+        using (var cmd = new SqlCommand(@"SELECT ct.MaCTPN,ct.MaSP,s.TenSP,ct.SLNhap,ct.GiaVon,
             (SELECT MIN(lo.NgayHetHan) FROM LoHang lo WHERE lo.MaCTPN=ct.MaCTPN)
-            FROM ChiTietPhieuNhap ct JOIN SanPham s ON s.MaSP=ct.MaSP WHERE ct.MaPN=@id ORDER BY ct.MaCTPN",conn,tx))
+            FROM ChiTietPhieuNhap ct JOIN SanPham s ON s.MaSP=ct.MaSP WHERE ct.MaPN=@id ORDER BY ct.MaCTPN", conn, tx))
         {
-            cmd.Parameters.Add(Db.P("@id",id));using var rd=cmd.ExecuteReader();
-            while(rd.Read())lines.Add(new ReceiptLine(rd.GetInt32(0),rd.GetInt32(1),rd.GetString(2),rd.GetInt32(3),rd.GetDecimal(4),rd.IsDBNull(5)?null:rd.GetDateTime(5)));
+            cmd.Parameters.Add(Db.P("@id", id)); using var rd = cmd.ExecuteReader();
+            while (rd.Read()) lines.Add(new ReceiptLine(rd.GetInt32(0), rd.GetInt32(1), rd.GetString(2), rd.GetInt32(3), rd.GetDecimal(4), rd.IsDBNull(5) ? null : rd.GetDateTime(5)));
         }
-        return new ReceiptInfo(id,supplier,supplierName,employee,date,total,status,lines);
+        return new ReceiptInfo(id, supplier, supplierName, employee, date, total, status, lines);
     }
-    public static ReceiptInfo GetReceipt(int id)=>Db.Transaction((conn,tx)=>ReadReceipt(conn,tx,id));
+    public static ReceiptInfo GetReceipt(int id) => Db.Transaction((conn, tx) => ReadReceipt(conn, tx, id));
 
-    private static ReceiptInfo CheckDraft(SqlConnection conn,SqlTransaction tx,ReceiptInfo expected)
+    private static ReceiptInfo CheckDraft(SqlConnection conn, SqlTransaction tx, ReceiptInfo expected)
     {
-        var current=ReadReceipt(conn,tx,expected.Id);
-        if(current.Status!="Bản nháp")throw new InvalidOperationException("Chỉ thao tác với phiếu bản nháp.");
-        if(current.SupplierId!=expected.SupplierId || current.Date!=expected.Date || current.Total!=expected.Total ||
+        var current = ReadReceipt(conn, tx, expected.Id);
+        if (current.Status != "Bản nháp") throw new InvalidOperationException("Chỉ thao tác với phiếu bản nháp.");
+        if (current.SupplierId != expected.SupplierId || current.Date != expected.Date || current.Total != expected.Total ||
             !current.Lines.SequenceEqual(expected.Lines))
             throw new InvalidOperationException("Phiếu đã thay đổi. Hãy tải lại và thử lại.");
-        if(Convert.ToInt32(Db.CommandScalar(conn,tx,@"SELECT COUNT(*) FROM LoHang lo JOIN ChiTietPhieuNhap ct
-            ON lo.MaCTPN=ct.MaCTPN WHERE ct.MaPN=@id",Db.P("@id",expected.Id)))!=0)
+        if (Convert.ToInt32(Db.CommandScalar(conn, tx, @"SELECT COUNT(*) FROM LoHang lo JOIN ChiTietPhieuNhap ct
+            ON lo.MaCTPN=ct.MaCTPN WHERE ct.MaPN=@id", Db.P("@id", expected.Id))) != 0)
             throw new InvalidOperationException("Phiếu đã có lô hàng. Không thể sửa, hủy hoặc hoàn tất lại.");
         return current;
     }
-    private static decimal ValidateReceipt(SqlConnection conn,SqlTransaction tx,int supplierId,IReadOnlyList<ReceiptLineInput> lines)
+    private static decimal ValidateReceipt(SqlConnection conn, SqlTransaction tx, int supplierId, IReadOnlyList<ReceiptLineInput> lines)
     {
-        if(lines.Count==0 || lines.Select(x=>x.ProductId).Distinct().Count()!=lines.Count)
+        if (lines.Count == 0 || lines.Select(x => x.ProductId).Distinct().Count() != lines.Count)
             throw new ArgumentException("Phiếu phải có sản phẩm và không được trùng sản phẩm.");
-        if(Convert.ToInt32(Db.CommandScalar(conn,tx,"SELECT COUNT(*) FROM NhaCungCap WHERE MaNCC=@id",Db.P("@id",supplierId)))==0)
+        if (Convert.ToInt32(Db.CommandScalar(conn, tx, "SELECT COUNT(*) FROM NhaCungCap WHERE MaNCC=@id", Db.P("@id", supplierId))) == 0)
             throw new ArgumentException("Nhà cung cấp không tồn tại.");
-        decimal total=0;
-        foreach(var line in lines)
+        decimal total = 0;
+        foreach (var line in lines)
         {
-            if(line.Quantity<=0 || line.Cost<0 || decimal.Round(line.Cost,2)!=line.Cost)
+            if (line.Quantity <= 0 || line.Cost < 0 || decimal.Round(line.Cost, 2) != line.Cost)
                 throw new ArgumentException("Số lượng phải lớn hơn 0, giá vốn không âm và tối đa 2 chữ số thập phân.");
-            if(Convert.ToInt32(Db.CommandScalar(conn,tx,"SELECT COUNT(*) FROM SanPham WHERE MaSP=@sp AND TT=N'Đang bán'",Db.P("@sp",line.ProductId)))==0)
+            if (Convert.ToInt32(Db.CommandScalar(conn, tx, "SELECT COUNT(*) FROM SanPham WHERE MaSP=@sp AND TT=N'Đang bán'", Db.P("@sp", line.ProductId))) == 0)
                 throw new ArgumentException("Sản phẩm không tồn tại hoặc đã ngừng bán.");
-            total+=line.Quantity*line.Cost;
-            if(total>9999999999999999.99m)throw new ArgumentException("Tổng tiền vượt giới hạn lưu trữ.");
+            total += line.Quantity * line.Cost;
+            if (total > 9999999999999999.99m) throw new ArgumentException("Tổng tiền vượt giới hạn lưu trữ.");
         }
         return total;
     }
-    public static int SaveReceiptDraft(Account user,ReceiptInfo? original,int supplierId,IReadOnlyList<ReceiptLineInput> lines)
+    public static int SaveReceiptDraft(Account user, ReceiptInfo? original, int supplierId, IReadOnlyList<ReceiptLineInput> lines)
     {
         Demand(user);
-        return Db.Transaction((conn,tx)=>
+        return Db.Transaction((conn, tx) =>
         {
-            var current=original is null?null:CheckDraft(conn,tx,original);
-            if(current is not null && current.Lines.Select(x=>x.ProductId).Distinct().Count()!=current.Lines.Count)
+            var current = original is null ? null : CheckDraft(conn, tx, original);
+            if (current is not null && current.Lines.Select(x => x.ProductId).Distinct().Count() != current.Lines.Count)
                 throw new InvalidOperationException("Phiếu bản nháp có nhiều dòng trùng sản phẩm. Cần kiểm tra dữ liệu trước khi sửa.");
-            decimal total=ValidateReceipt(conn,tx,supplierId,lines);
-            int id=current?.Id??Convert.ToInt32(Db.CommandScalar(conn,tx,@"INSERT INTO PhieuNhapKho(NgayNhap,MaNCC,MaNV,TongTien,TT)
-                OUTPUT INSERTED.MaPN VALUES(@now,@supplier,@employee,@total,N'Bản nháp')",Db.P("@now",DateTime.Now),
-                Db.P("@supplier",supplierId),Db.P("@employee",user.EmployeeId),Db.P("@total",total)));
-            if(current is not null)
+            decimal total = ValidateReceipt(conn, tx, supplierId, lines);
+            int id = current?.Id ?? Convert.ToInt32(Db.CommandScalar(conn, tx, @"INSERT INTO PhieuNhapKho(NgayNhap,MaNCC,MaNV,TongTien,TT)
+                OUTPUT INSERTED.MaPN VALUES(@now,@supplier,@employee,@total,N'Bản nháp')", Db.P("@now", DateTime.Now),
+                Db.P("@supplier", supplierId), Db.P("@employee", user.EmployeeId), Db.P("@total", total)));
+            if (current is not null)
             {
-                Db.CommandRun(conn,tx,"UPDATE PhieuNhapKho SET MaNCC=@supplier,TongTien=@total WHERE MaPN=@id AND TT=N'Bản nháp'",
-                    Db.P("@supplier",supplierId),Db.P("@total",total),Db.P("@id",id));
+                Db.CommandRun(conn, tx, "UPDATE PhieuNhapKho SET MaNCC=@supplier,TongTien=@total WHERE MaPN=@id AND TT=N'Bản nháp'",
+                    Db.P("@supplier", supplierId), Db.P("@total", total), Db.P("@id", id));
                 // Chi xoa dong chi tiet ban nhap ma nguoi dung da bo trong giao dien, khong xoa phieu hay lo hang.
-                foreach(var old in current.Lines.Where(x=>!lines.Any(n=>n.ProductId==x.ProductId)))
-                    Db.CommandRun(conn,tx,"DELETE FROM ChiTietPhieuNhap WHERE MaCTPN=@line AND MaPN=@pn",Db.P("@line",old.Id),Db.P("@pn",id));
+                foreach (var old in current.Lines.Where(x => !lines.Any(n => n.ProductId == x.ProductId)))
+                    Db.CommandRun(conn, tx, "DELETE FROM ChiTietPhieuNhap WHERE MaCTPN=@line AND MaPN=@pn", Db.P("@line", old.Id), Db.P("@pn", id));
             }
-            foreach(var line in lines)
+            foreach (var line in lines)
             {
-                var old=current?.Lines.FirstOrDefault(x=>x.ProductId==line.ProductId);
-                if(old is not null)
-                    Db.CommandRun(conn,tx,"UPDATE ChiTietPhieuNhap SET SLNhap=@q,GiaVon=@cost WHERE MaCTPN=@line AND MaPN=@pn",
-                        Db.P("@q",line.Quantity),Db.P("@cost",line.Cost),Db.P("@line",old.Id),Db.P("@pn",id));
+                var old = current?.Lines.FirstOrDefault(x => x.ProductId == line.ProductId);
+                if (old is not null)
+                    Db.CommandRun(conn, tx, "UPDATE ChiTietPhieuNhap SET SLNhap=@q,GiaVon=@cost WHERE MaCTPN=@line AND MaPN=@pn",
+                        Db.P("@q", line.Quantity), Db.P("@cost", line.Cost), Db.P("@line", old.Id), Db.P("@pn", id));
                 else
-                    Db.CommandRun(conn,tx,"INSERT INTO ChiTietPhieuNhap(MaPN,MaSP,SLNhap,GiaVon) VALUES(@pn,@sp,@q,@cost)",
-                        Db.P("@pn",id),Db.P("@sp",line.ProductId),Db.P("@q",line.Quantity),Db.P("@cost",line.Cost));
+                    Db.CommandRun(conn, tx, "INSERT INTO ChiTietPhieuNhap(MaPN,MaSP,SLNhap,GiaVon) VALUES(@pn,@sp,@q,@cost)",
+                        Db.P("@pn", id), Db.P("@sp", line.ProductId), Db.P("@q", line.Quantity), Db.P("@cost", line.Cost));
             }
             return id;
         });
     }
-    public static void CancelReceipt(Account user,ReceiptInfo original)
+    public static void CancelReceipt(Account user, ReceiptInfo original)
     {
         Demand(user);
-        Db.Transaction<object?>((conn,tx)=>
+        Db.Transaction<object?>((conn, tx) =>
         {
-            CheckDraft(conn,tx,original);
-            if(Db.CommandRun(conn,tx,"UPDATE PhieuNhapKho SET TT=N'Đã hủy' WHERE MaPN=@id AND TT=N'Bản nháp'",Db.P("@id",original.Id))!=1)
+            CheckDraft(conn, tx, original);
+            if (Db.CommandRun(conn, tx, "UPDATE PhieuNhapKho SET TT=N'Đã hủy' WHERE MaPN=@id AND TT=N'Bản nháp'", Db.P("@id", original.Id)) != 1)
                 throw new InvalidOperationException("Không thể hủy phiếu.");
             return null;
         });
     }
-    public static void CompleteReceipt(Account user,ReceiptInfo original,IReadOnlyDictionary<int,DateTime> expiries)
+    public static void CompleteReceipt(Account user, ReceiptInfo original, IReadOnlyDictionary<int, DateTime> expiries)
     {
         Demand(user);
-        Db.Transaction<object?>((conn,tx)=>
+        Db.Transaction<object?>((conn, tx) =>
         {
-            var current=CheckDraft(conn,tx,original);
-            decimal total=ValidateReceipt(conn,tx,current.SupplierId,current.Lines.Select(x=>new ReceiptLineInput(x.ProductId,x.Quantity,x.Cost)).ToList());
-            DateTime now=DateTime.Now;
-            foreach(var line in current.Lines)
+            var current = CheckDraft(conn, tx, original);
+            decimal total = ValidateReceipt(conn, tx, current.SupplierId, current.Lines.Select(x => new ReceiptLineInput(x.ProductId, x.Quantity, x.Cost)).ToList());
+            DateTime now = DateTime.Now;
+            foreach (var line in current.Lines)
             {
-                if(!expiries.TryGetValue(line.Id,out DateTime expiry)||expiry.Date<now.Date)
+                if (!expiries.TryGetValue(line.Id, out DateTime expiry) || expiry.Date < now.Date)
                     throw new ArgumentException("Ngày hết hạn không được trước ngày nhập.");
-                Db.CommandRun(conn,tx,@"INSERT INTO LoHang(MaCTPN,MaSP,NgayNhap,NgayHetHan,SLNhap,SLCon,GiaVon)
-                    VALUES(@line,@sp,@now,@expiry,@q,@q,@cost)",Db.P("@line",line.Id),Db.P("@sp",line.ProductId),
-                    Db.P("@now",now),Db.P("@expiry",expiry.Date.AddDays(1).AddSeconds(-1)),Db.P("@q",line.Quantity),Db.P("@cost",line.Cost));
+                Db.CommandRun(conn, tx, @"INSERT INTO LoHang(MaCTPN,MaSP,NgayNhap,NgayHetHan,SLNhap,SLCon,GiaVon)
+                    VALUES(@line,@sp,@now,@expiry,@q,@q,@cost)", Db.P("@line", line.Id), Db.P("@sp", line.ProductId),
+                    Db.P("@now", now), Db.P("@expiry", expiry.Date.AddDays(1).AddSeconds(-1)), Db.P("@q", line.Quantity), Db.P("@cost", line.Cost));
             }
-            if(Db.CommandRun(conn,tx,"UPDATE PhieuNhapKho SET NgayNhap=@now,TongTien=@total,TT=N'Hoàn tất' WHERE MaPN=@id AND TT=N'Bản nháp'",
-                Db.P("@now",now),Db.P("@total",total),Db.P("@id",current.Id))!=1)
+            if (Db.CommandRun(conn, tx, "UPDATE PhieuNhapKho SET NgayNhap=@now,TongTien=@total,TT=N'Hoàn tất' WHERE MaPN=@id AND TT=N'Bản nháp'",
+                Db.P("@now", now), Db.P("@total", total), Db.P("@id", current.Id)) != 1)
                 throw new InvalidOperationException("Không thể hoàn tất phiếu.");
             return null;
         });
     }
-    public static int CreateCounterOrder(Account user,int customerId,int productId,int quantity,string paymentMethod,bool paid)
+    public static int CreateCounterOrder(Account user, int customerId, int productId, int quantity, string paymentMethod, bool paid)
     {
-        if(quantity<=0)throw new ArgumentException("Số lượng đặt phải lớn hơn 0.");
-        if(string.IsNullOrWhiteSpace(paymentMethod))throw new ArgumentException("Chọn phương thức thanh toán.");
-        return Db.Transaction((conn,tx)=>
+        if (quantity <= 0) throw new ArgumentException("Số lượng đặt phải lớn hơn 0.");
+        if (string.IsNullOrWhiteSpace(paymentMethod)) throw new ArgumentException("Chọn phương thức thanh toán.");
+        return Db.Transaction((conn, tx) =>
         {
-            if(Convert.ToInt32(Db.CommandScalar(conn,tx,"SELECT COUNT(*) FROM KhachHang WHERE MaKH=@id",Db.P("@id",customerId)))==0)
+            if (Convert.ToInt32(Db.CommandScalar(conn, tx, "SELECT COUNT(*) FROM KhachHang WHERE MaKH=@id", Db.P("@id", customerId))) == 0)
                 throw new ArgumentException("Khách hàng không tồn tại.");
-            object? priceObj=Db.CommandScalar(conn,tx,"SELECT GiaBan FROM SanPham WHERE MaSP=@sp AND TT=N'Đang bán'",Db.P("@sp",productId));
-            if(priceObj is null)throw new ArgumentException("Sản phẩm không tồn tại hoặc không còn bán.");
-            decimal price=Convert.ToDecimal(priceObj);
-            var lots=new List<(int id,int quantity)>();
-            using(var command=new SqlCommand(@"SELECT MaLo,SLCon FROM LoHang WITH (UPDLOCK,HOLDLOCK)
+            object? priceObj = Db.CommandScalar(conn, tx, "SELECT GiaBan FROM SanPham WHERE MaSP=@sp AND TT=N'Đang bán'", Db.P("@sp", productId));
+            if (priceObj is null) throw new ArgumentException("Sản phẩm không tồn tại hoặc không còn bán.");
+            decimal price = Convert.ToDecimal(priceObj);
+            var lots = new List<(int id, int quantity)>();
+            using (var command = new SqlCommand(@"SELECT MaLo,SLCon FROM LoHang WITH (UPDLOCK,HOLDLOCK)
                 WHERE MaSP=@sp AND SLCon>0 AND (NgayHetHan IS NULL OR NgayHetHan>=@today)
-                ORDER BY NgayNhap,MaLo",conn,tx))
+                ORDER BY NgayNhap,MaLo", conn, tx))
             {
-                command.Parameters.Add(Db.P("@sp",productId));command.Parameters.Add(Db.P("@today",DateTime.Today));
-                using var rd=command.ExecuteReader();
-                while(rd.Read())lots.Add((rd.GetInt32(0),rd.GetInt32(1)));
+                command.Parameters.Add(Db.P("@sp", productId)); command.Parameters.Add(Db.P("@today", DateTime.Today));
+                using var rd = command.ExecuteReader();
+                while (rd.Read()) lots.Add((rd.GetInt32(0), rd.GetInt32(1)));
             }
-            if(lots.Sum(x=>x.quantity)<quantity)throw new InvalidOperationException("Số lượng tồn khả dụng không đủ, hoặc hàng đã hết hạn.");
-            int orderId=Convert.ToInt32(Db.CommandScalar(conn,tx,@"INSERT INTO DonHang
+            if (lots.Sum(x => x.quantity) < quantity) throw new InvalidOperationException("Số lượng tồn khả dụng không đủ, hoặc hàng đã hết hạn.");
+            int orderId = Convert.ToInt32(Db.CommandScalar(conn, tx, @"INSERT INTO DonHang
                 (MaKH,MaNV,NgayDat,TongTien,PTTT,TTThanhToan,TTDon,GhiChu)
                 OUTPUT INSERTED.MaDH VALUES(@kh,@nv,@now,@total,@method,@payment,N'Đã xử lý',N'Bán tại quầy, đã xuất kho FIFO')",
-                Db.P("@kh",customerId),Db.P("@nv",user.EmployeeId),Db.P("@now",DateTime.Now),
-                Db.P("@total",price*quantity),Db.P("@method",paymentMethod),Db.P("@payment",paid?"Đã thanh toán":"Chưa thanh toán")));
-            int detailId=Convert.ToInt32(Db.CommandScalar(conn,tx,
+                Db.P("@kh", customerId), Db.P("@nv", user.EmployeeId), Db.P("@now", DateTime.Now),
+                Db.P("@total", price * quantity), Db.P("@method", paymentMethod), Db.P("@payment", paid ? "Đã thanh toán" : "Chưa thanh toán")));
+            int detailId = Convert.ToInt32(Db.CommandScalar(conn, tx,
                 "INSERT INTO ChiTietDonHang(MaDH,MaSP,SL,DonGia) OUTPUT INSERTED.MaCTDH VALUES(@dh,@sp,@q,@price)",
-                Db.P("@dh",orderId),Db.P("@sp",productId),Db.P("@q",quantity),Db.P("@price",price)));
-            int rest=quantity;
-            foreach(var lot in lots)
+                Db.P("@dh", orderId), Db.P("@sp", productId), Db.P("@q", quantity), Db.P("@price", price)));
+            int rest = quantity;
+            foreach (var lot in lots)
             {
-                int picked=Math.Min(rest,lot.quantity);
-                if(picked<=0)continue;
-                if(Db.CommandRun(conn,tx,"UPDATE LoHang SET SLCon=SLCon-@q WHERE MaLo=@lo AND SLCon>=@q",
-                    Db.P("@q",picked),Db.P("@lo",lot.id))!=1)throw new InvalidOperationException("Lô hàng đã thay đổi tồn kho.");
-                Db.CommandRun(conn,tx,"INSERT INTO PhanBoXuatLo(MaCTDH,MaLo,SLXuat) VALUES(@detail,@lo,@q)",
-                    Db.P("@detail",detailId),Db.P("@lo",lot.id),Db.P("@q",picked));
-                rest-=picked;if(rest==0)break;
+                int picked = Math.Min(rest, lot.quantity);
+                if (picked <= 0) continue;
+                if (Db.CommandRun(conn, tx, "UPDATE LoHang SET SLCon=SLCon-@q WHERE MaLo=@lo AND SLCon>=@q",
+                    Db.P("@q", picked), Db.P("@lo", lot.id)) != 1) throw new InvalidOperationException("Lô hàng đã thay đổi tồn kho.");
+                Db.CommandRun(conn, tx, "INSERT INTO PhanBoXuatLo(MaCTDH,MaLo,SLXuat) VALUES(@detail,@lo,@q)",
+                    Db.P("@detail", detailId), Db.P("@lo", lot.id), Db.P("@q", picked));
+                rest -= picked; if (rest == 0) break;
             }
             return orderId;
         });
@@ -378,9 +386,9 @@ public static class OperationsService
         });
     }
 
-    public static DataTable StockByPeriod(DateTime start,DateTime end)
+    public static DataTable StockByPeriod(DateTime start, DateTime end)
     {
-        if(start.Date>end.Date)throw new ArgumentException("Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.");
+        if (start.Date > end.Date) throw new ArgumentException("Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.");
         // Dung lich su nhap da hoan tat va xuat theo phan bo FIFO; khong tinh phieu nhap nhap/huy.
         return Db.Table(@"SELECT s.MaSP,s.TenSP,
             (SELECT COALESCE(SUM(ct.SLNhap),0) FROM ChiTietPhieuNhap ct JOIN PhieuNhapKho pn ON ct.MaPN=pn.MaPN
@@ -396,6 +404,6 @@ public static class OperationsService
             - (SELECT COALESCE(SUM(pb.SLXuat),0) FROM PhanBoXuatLo pb JOIN LoHang lo ON lo.MaLo=pb.MaLo
                 WHERE lo.MaSP=s.MaSP AND pb.NgayXuat<@end) AS [Tồn cuối kỳ]
             FROM SanPham s ORDER BY s.TenSP",
-            Db.P("@start",start.Date),Db.P("@end",end.Date.AddDays(1)));
+            Db.P("@start", start.Date), Db.P("@end", end.Date.AddDays(1)));
     }
 }
