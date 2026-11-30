@@ -48,7 +48,7 @@ public static class OperationsService
             WHERE (@q=N'' OR CONVERT(nvarchar(20),pn.MaPN)=@q OR CONVERT(nvarchar(20),pn.MaNCC)=@q OR n.TenNCC LIKE @name)
               AND (@start IS NULL OR pn.NgayNhap>=@start)
               AND (@end IS NULL OR pn.NgayNhap<@end)
-            ORDER BY pn.MaPN DESC", Db.P("@q",q),Db.P("@name","%"+q+"%"),
+            ORDER BY pn.MaPN ASC", Db.P("@q",q),Db.P("@name","%"+q+"%"),
             new SqlParameter("@start",SqlDbType.DateTime2){Value=(object?)start?.Date??DBNull.Value},
             new SqlParameter("@end",SqlDbType.DateTime2){Value=(object?)end?.Date.AddDays(1)??DBNull.Value});
     }
