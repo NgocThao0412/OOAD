@@ -281,8 +281,7 @@ public sealed class MainForm : Form
                 "Giao nhận" =>
                     new DeliveryPage(account),
 
-                "Tồn kho & cảnh báo" =>
-                    BuildDataPage(name),
+                "Tồn kho & cảnh báo" => new StockPage(account),
 
                 "Thống kê & báo cáo" =>
                     new StockReportPage(),

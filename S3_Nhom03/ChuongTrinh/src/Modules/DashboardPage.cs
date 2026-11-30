@@ -141,7 +141,7 @@ public sealed class DashboardPage : UserControl
                   AND (
                       SELECT COALESCE(SUM(l.SLCon),0)
                       FROM LoHang l
-                      WHERE l.MaSP=s.MaSP
+                      WHERE l.MaSP=s.MaSP AND (l.NgayHetHan IS NULL OR l.NgayHetHan >= CONVERT(date,GETDATE()))
                   ) <= s.NguongTon"
             )
         };
