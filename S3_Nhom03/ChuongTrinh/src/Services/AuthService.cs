@@ -180,7 +180,8 @@ public static class AuthService
         });
     }
     public static int CreateEmployeeAccount(
-        Account actor,string fullName,string username,string password,string role,string? phone,string? email)
+    Account actor,string fullName,string username,string password,
+    string role,string? phone,string? email,string? address)
     {
         if(actor.Role!="Admin")
             throw new UnauthorizedAccessException("Chỉ Admin có quyền tạo tài khoản.");
@@ -189,6 +190,7 @@ public static class AuthService
         username=username.Trim();
         phone=OptionalValue(phone);
         email=OptionalValue(email);
+        address=OptionalValue(address);
 
         if(fullName.Length==0 || fullName.Length>100)
             throw new ArgumentException("Họ tên là bắt buộc và không được vượt quá 100 ký tự.");
@@ -223,8 +225,8 @@ public static class AuthService
             EnsureUniqueContactInfo(conn,tx,phone,email);
 
             int employeeId=Convert.ToInt32(Db.CommandScalar(conn,tx,
-                "INSERT INTO NhanVien(HoTen,SDT,Email) OUTPUT INSERTED.MaNV VALUES(@name,@phone,@email)",
-                Db.P("@name",fullName),Db.P("@phone",phone),Db.P("@email",email)));
+                "INSERT INTO NhanVien(HoTen,SDT,Email, DiaChi) OUTPUT INSERTED.MaNV VALUES(@name,@phone,@email,@address)",
+                Db.P("@name",fullName),Db.P("@phone",phone),Db.P("@email",email),Db.P("@address",address)));
             Db.CommandRun(conn,tx,
                 "INSERT INTO TaiKhoan(TenTK,MatKhau,VaiTro,TT,MaNV) VALUES(@user,@hash,@role,N'Hoạt động',@id)",
                 Db.P("@user",username),Db.P("@hash",Hash(password)),
