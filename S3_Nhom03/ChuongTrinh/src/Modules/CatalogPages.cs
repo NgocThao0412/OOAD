@@ -141,19 +141,21 @@ public sealed class ProductDetailsForm:Form
     {
         Text="Chi tiết sản phẩm";
         StartPosition=FormStartPosition.CenterParent;
-        Size=new Size(720,760);
-        MinimumSize=new Size(620,650);
+        ClientSize = new Size(820, 800);
+        MinimumSize = new Size(680, 600);
+        AutoScaleMode = AutoScaleMode.Font;
+        AutoScroll = true;
         BackColor=Theme.Background;
 
         var layout=new TableLayoutPanel
         {
             Dock=DockStyle.Fill,Padding=new Padding(22),ColumnCount=2,RowCount=14,AutoScroll=true
         };
-        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,150));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         Controls.Add(layout);
 
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,48));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.Controls.Add(FormsUi.Title("Chi tiết sản phẩm"),0,0);
         layout.SetColumnSpan(layout.GetControlFromPosition(0,0)!,2);
         int nextRow=1;
@@ -170,26 +172,36 @@ public sealed class ProductDetailsForm:Form
         AddValue("Tồn hiện tại",product.CurrentStock.ToString());
         AddValue("Trạng thái",product.Status);
 
-        var close=Theme.Button("Đóng");
-        close.Click+=(_,_)=>Close();
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,50));
-        layout.Controls.Add(close,1,13);
-        CancelButton=close;
+        var close = Theme.Button("Đóng");
+        close.AutoSize = true;
+        close.MinimumSize = new Size(120, 42);
+        close.Anchor = AnchorStyles.Right;
+        close.Click += (_, _) => Close();
 
-        void AddValue(string label,string value,bool multiline=false)
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.Controls.Add(close, 1, 13);
+        CancelButton = close;
+
+        void AddValue(string label, string value, bool multiline = false)
         {
-            int row=nextRow++;
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,multiline?82:42));
-            layout.Controls.Add(Theme.Label(label),0,row);
-            var field=new TextBox
-            {
-                Text=string.IsNullOrEmpty(value)?"Chưa cập nhật":value,
-                ReadOnly=true,Multiline=multiline,Dock=DockStyle.Fill,
-                ScrollBars=multiline?ScrollBars.Vertical:ScrollBars.None,
-                BorderStyle=BorderStyle.FixedSingle,Font=new Font("Segoe UI",10),
-                BackColor=Color.White,ForeColor=Theme.Text
-            };
-            layout.Controls.Add(field,1,row);
+        int row = nextRow++;
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var name = Theme.Label(label, 10, true);
+        name.AutoSize = true;
+        name.Anchor = AnchorStyles.Left;
+        name.Margin = new Padding(0, 10, 20, 10);
+
+        var field = Theme.Label(
+            string.IsNullOrWhiteSpace(value) ? "Chưa cập nhật" : value);
+
+        field.AutoSize = true;
+        field.MaximumSize = new Size(400, 0);
+        field.Anchor = AnchorStyles.Left;
+        field.Margin = new Padding(0, 10, 0, 10);
+
+        layout.Controls.Add(name, 0, row);
+        layout.Controls.Add(field, 1, row);
         }
     }
 }
@@ -222,6 +234,17 @@ public sealed class ProductEditor:Form
         var categories=CatalogService.CategoryOptions(id is null?null:Convert.ToInt32(row!["Mã DM"]));
         if(categories.Rows.Count==0)throw new InvalidOperationException("Hãy tạo danh mục đang dùng trước khi thêm sản phẩm.");
         var ui=FormsUi.EditorLayout(this,id is null?"Thêm sản phẩm":"Sửa sản phẩm",10);
+        AutoScaleMode = AutoScaleMode.Font;
+AutoScroll = true;
+MinimumSize = Size.Empty;
+
+ui.Dock = DockStyle.Top;
+ui.AutoSize = true;
+ui.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+
+ui.ColumnStyles.Clear();
+ui.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+ui.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         var name=FormsUi.Field(Val("Tên sản phẩm"),150);
         var cat=FormsUi.Combo();cat.DataSource=categories;cat.DisplayMember="TenDM";cat.ValueMember="MaDM";
         if(id is not null)cat.SelectedValue=Convert.ToInt32(row!["Mã DM"]);
@@ -230,10 +253,16 @@ public sealed class ProductEditor:Form
         image.TextChanged+=(_,_)=>selectedImageFile=null;
         var imageField=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty };
         imageField.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-        imageField.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,122));
+        imageField.ColumnStyles.Add(
+            new ColumnStyle(SizeType.AutoSize));
         imageField.Controls.Add(image,0,0);
         var selectImage=Theme.Button("Chọn ảnh");
-        selectImage.Dock=DockStyle.Fill;selectImage.Margin=Padding.Empty;
+        imageField.AutoSize = true;
+        selectImage.AutoSize = true;
+        selectImage.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        selectImage.MinimumSize = new Size(130, 40);
+        selectImage.Dock = DockStyle.None;
+        selectImage.Padding = new Padding(12, 4, 12, 4);
         selectImage.Click+=(_,_) =>
         {
             using var dialog=new OpenFileDialog
@@ -298,6 +327,39 @@ public sealed class ProductEditor:Form
             }
         });
         AcceptButton=b;
+        foreach (RowStyle rowStyle in ui.RowStyles)
+    rowStyle.SizeType = SizeType.AutoSize;
+
+foreach (Control c in ui.Controls)
+{
+    c.Margin = new Padding(0, 6, 12, 6);
+
+    if (c is Label label)
+    {
+        label.AutoSize = true;
+        label.AutoEllipsis = false;
+        label.MaximumSize = Size.Empty;
+        label.Dock = DockStyle.None;
+        label.Anchor = AnchorStyles.Left;
+        label.Padding = new Padding(0, 5, 0, 5);
+    }
+}
+
+b.AutoSize = true;
+b.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+b.MinimumSize = new Size(180, 42);
+b.Padding = new Padding(14, 5, 14, 5);
+b.Anchor = AnchorStyles.Right;
+
+var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+int width = Math.Min(820, area.Width - 80);
+
+ClientSize = new Size(width, 400);
+
+int height = ui.GetPreferredSize(new Size(width, 0)).Height + 25;
+
+ClientSize = new Size(width,
+    Math.Min(Math.Max(400, height), area.Height - 100));
         string ProductImageDirectory()
         {
             DirectoryInfo? projectDirectory=new(AppContext.BaseDirectory);
