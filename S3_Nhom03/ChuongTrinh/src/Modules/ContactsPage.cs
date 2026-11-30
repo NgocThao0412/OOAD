@@ -39,7 +39,7 @@ public sealed class ContactsPage:UserControl
     }
     private void Reload()
     {
-        try { grid.DataSource=Db.Table($"SELECT {pk},{nameField},SDT,Email,DiaChi FROM {table} WHERE {nameField} LIKE @q ORDER BY {pk} DESC",Db.P("@q","%"+find.Text.Trim()+"%")); }
+        try { grid.DataSource=Db.Table($"SELECT {pk},{nameField},SDT,Email,DiaChi FROM {table} WHERE {nameField} LIKE @q ORDER BY {pk} ASC",Db.P("@q","%"+find.Text.Trim()+"%")); }
         catch(Exception ex){FormsUi.Error(ex);}
     }
     private void Edit(DataRowView? row)
