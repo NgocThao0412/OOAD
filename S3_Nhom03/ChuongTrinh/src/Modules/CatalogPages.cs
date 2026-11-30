@@ -83,13 +83,14 @@ public sealed class CatalogPage : UserControl
                 foreach (var hidden in new[] { "Mã DM", "Thành phần", "Mô tả", "Hình ảnh" })
                     if (grid.Columns.Contains(hidden)) grid.Columns[hidden]!.Visible = false;
                 if (grid.Columns.Contains("Giá bán")) grid.Columns["Giá bán"]!.DefaultCellStyle.Format = "N0";
+
                 if (notifyWhenNoProductsFound && results.Rows.Count == 0)
                 {
-                    MessageBox.Show("Không tìm thấy sản phẩm phù hợp với điều kiện tìm kiếm.", "Kết quả tìm kiếm",
-                        MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    filter.Clear();
-                    priceFilter.Clear();
-                    Reload();
+                    MessageBox.Show(
+                        "Không tìm thấy sản phẩm phù hợp với điều kiện tìm kiếm.",
+                        "Kết quả tìm kiếm",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
                 }
             }
         }
