@@ -266,11 +266,26 @@ public static class CatalogService
             decimal currentStock = Convert.ToDecimal(Db.CommandScalar(conn, tx,
                 "SELECT COALESCE(SUM(CONVERT(BIGINT,SLCon)),0) FROM dbo.LoHang WITH (UPDLOCK,HOLDLOCK) WHERE MaSP=@id",
                 Db.P("@id", id)));
-            long references = Convert.ToInt64(Db.CommandScalar(conn, tx, @"SELECT
-                (SELECT COUNT_BIG(*) FROM dbo.ChiTietPhieuNhap WITH (UPDLOCK,HOLDLOCK) WHERE MaSP=@id)+
-                (SELECT COUNT_BIG(*) FROM dbo.ChiTietDonHang WITH (UPDLOCK,HOLDLOCK) WHERE MaSP=@id)+
-                (SELECT COUNT_BIG(*) FROM dbo.CauHinhGiaBan WITH (UPDLOCK,HOLDLOCK) WHERE MaSP=@id)",
-                Db.P("@id", id)));
+
+            long references = Convert.ToInt64(
+                Db.CommandScalar(conn, tx, @"SELECT
+        (SELECT COUNT_BIG(*)
+         FROM dbo.ChiTietPhieuNhap WITH (UPDLOCK,HOLDLOCK)
+         WHERE MaSP=@id) +
+
+        (SELECT COUNT_BIG(*)
+         FROM dbo.ChiTietDonHang WITH (UPDLOCK,HOLDLOCK)
+         WHERE MaSP=@id) +
+
+        (SELECT COUNT_BIG(*)
+         FROM dbo.CauHinhGiaBan WITH (UPDLOCK,HOLDLOCK)
+         WHERE MaSP=@id) +
+
+        (SELECT COUNT_BIG(*)
+         FROM dbo.LoHang WITH (UPDLOCK,HOLDLOCK)
+         WHERE MaSP=@id)",
+                    Db.P("@id", id)));
+
 
             if (currentStock > 0 || references > 0)
             {
