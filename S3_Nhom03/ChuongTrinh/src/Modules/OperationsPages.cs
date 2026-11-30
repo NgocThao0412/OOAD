@@ -248,18 +248,229 @@ public sealed class StockReportPage:UserControl
     {
         BackColor=Theme.Background;
         start.Value=DateTime.Today.AddDays(-30);end.Value=DateTime.Today;
-        var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(14),RowCount=3};
+        var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(14),ColumnCount=1,RowCount=2};
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute,60));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,54));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         Controls.Add(layout);
-        layout.Controls.Add(FormsUi.Title("Báo cáo Nhập – Xuất – Tồn theo kỳ"),0,0);
-        var bar=new FlowLayoutPanel{Dock=DockStyle.Fill};
+        layout.Controls.Add(FormsUi.Title("Thống kê & báo cáo"),0,0);
+
+        var tabs=new TabControl{Dock=DockStyle.Fill};
+        tabs.TabPages.Add(BuildOrderRevenueTab());
+        tabs.TabPages.Add(BuildBestSellingTab());
+        tabs.TabPages.Add(BuildReceivingStatsTab());
+        tabs.TabPages.Add(BuildConsolidatedReportTab());
+        tabs.TabPages.Add(BuildStockTab());
+        layout.Controls.Add(tabs,0,1);
+    }
+
+    private static TabPage BuildOrderRevenueTab()
+    {
+        var page=new TabPage("Đơn hàng & doanh thu"){BackColor=Theme.Background,Padding=new Padding(8)};
+        var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Padding=new Padding(8)};
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,52));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,92));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent,45));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent,55));
+        page.Controls.Add(layout);
+
+        var filters=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=true,Padding=new Padding(0,6,0,0)};
+        var start=new DateTimePicker{Format=DateTimePickerFormat.Short,Value=DateTime.Today.AddDays(-30),Width=130};
+        var end=new DateTimePicker{Format=DateTimePickerFormat.Short,Value=DateTime.Today,Width=130};
+        var view=Theme.Button("Xem thống kê",true);
+        filters.Controls.AddRange(new Control[]{Theme.Label("Từ ngày:"),start,Theme.Label("Đến ngày:"),end,view});
+        layout.Controls.Add(filters,0,0);
+
+        var metrics=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1};
+        metrics.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+        metrics.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+        metrics.Controls.Add(ReportMetric("TỔNG SỐ ĐƠN HÀNG"),0,0);
+        metrics.Controls.Add(ReportMetric("TỔNG DOANH THU"),1,0);
+        layout.Controls.Add(metrics,0,1);
+
+        var chartPanel=ReportPanel("Biểu đồ doanh thu theo khoảng thời gian");
+        layout.Controls.Add(chartPanel,0,2);
+
+        var details=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=2};
+        details.RowStyles.Add(new RowStyle(SizeType.Absolute,32));
+        details.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        details.Controls.Add(Theme.Label("Chi tiết theo mốc thời gian"),0,0);
+        var table=Theme.Grid();
+        AddReportColumn(table,"ThoiGian","Thời gian");
+        AddReportColumn(table,"SoDonHang","Số lượng đơn hàng");
+        AddReportColumn(table,"DoanhThu","Doanh thu");
+        details.Controls.Add(table,0,1);
+        layout.Controls.Add(details,0,3);
+        return page;
+    }
+
+    private static TabPage BuildBestSellingTab()
+    {
+        var page=new TabPage("Sản phẩm bán chạy"){BackColor=Theme.Background,Padding=new Padding(8)};
+        var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(8)};
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,58));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,92));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        page.Controls.Add(layout);
+
+        var filters=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=true,Padding=new Padding(0,6,0,0)};
+        var start=new DateTimePicker{Format=DateTimePickerFormat.Short,Value=DateTime.Today.AddDays(-30),Width=130};
+        var end=new DateTimePicker{Format=DateTimePickerFormat.Short,Value=DateTime.Today,Width=130};
+        var sort=PreviewUi.Combo("Số lượng bán", "Doanh thu");
+        sort.Width=160;
+        var view=Theme.Button("Thống kê",true);
+        filters.Controls.AddRange(new Control[]{Theme.Label("Từ ngày:"),start,Theme.Label("Đến ngày:"),end,
+            Theme.Label("Sắp xếp theo:"),sort,view});
+        layout.Controls.Add(filters,0,0);
+
+        var summary=ReportPanel("Bảng xếp hạng sản phẩm bán chạy theo tiêu chí và khoảng thời gian đã chọn");
+        layout.Controls.Add(summary,0,1);
+
+        var table=Theme.Grid();
+        AddReportColumn(table,"Hang","Xếp hạng",55);
+        AddReportColumn(table,"MaSP","Mã sản phẩm",80);
+        AddReportColumn(table,"TenSP","Tên sản phẩm",180);
+        AddReportColumn(table,"DanhMuc","Danh mục",120);
+        AddReportColumn(table,"SoLuongBan","Số lượng bán",100);
+        AddReportColumn(table,"DoanhThu","Doanh thu",120);
+        layout.Controls.Add(table,0,2);
+        return page;
+    }
+
+    private static TabPage BuildReceivingStatsTab()
+    {
+        var page=new TabPage("Thống kê nhập kho"){BackColor=Theme.Background,Padding=new Padding(8)};
+        var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=4,Padding=new Padding(8)};
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,52));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,82));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent,48));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent,52));
+        page.Controls.Add(layout);
+
+        var filters=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=true,Padding=new Padding(0,6,0,0)};
+        var start=new DateTimePicker{Format=DateTimePickerFormat.Short,Value=DateTime.Today.AddDays(-30),Width=130};
+        var end=new DateTimePicker{Format=DateTimePickerFormat.Short,Value=DateTime.Today,Width=130};
+        var view=Theme.Button("Thống kê",true);
+        var detailsButton=Theme.Button("Xem chi tiết",false);
+        filters.Controls.AddRange(new Control[]{Theme.Label("Từ ngày:"),start,Theme.Label("Đến ngày:"),end,view,detailsButton});
+        layout.Controls.Add(filters,0,0);
+
+        var metrics=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1};
+        metrics.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+        metrics.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+        metrics.Controls.Add(ReportMetric("SỐ ĐỢT NHẬP KHO"),0,0);
+        metrics.Controls.Add(ReportMetric("TỔNG GIÁ TRỊ NHẬP"),1,0);
+        layout.Controls.Add(metrics,0,1);
+
+        var batches=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=2};
+        batches.RowStyles.Add(new RowStyle(SizeType.Absolute,30));
+        batches.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        batches.Controls.Add(Theme.Label("Danh sách các đợt nhập kho"),0,0);
+        var batchGrid=Theme.Grid();
+        AddReportColumn(batchGrid,"MaPN","Mã phiếu nhập",75);
+        AddReportColumn(batchGrid,"NgayNhap","Ngày nhập",100);
+        AddReportColumn(batchGrid,"NhaCungCap","Nhà cung cấp",140);
+        AddReportColumn(batchGrid,"NhanVien","Nhân viên",120);
+        AddReportColumn(batchGrid,"TongTien","Tổng tiền",100);
+        batches.Controls.Add(batchGrid,0,1);
+        layout.Controls.Add(batches,0,2);
+
+        var items=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=2};
+        items.RowStyles.Add(new RowStyle(SizeType.Absolute,30));
+        items.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        items.Controls.Add(Theme.Label("Chi tiết sản phẩm của đợt nhập được chọn"),0,0);
+        var itemGrid=Theme.Grid();
+        AddReportColumn(itemGrid,"TenSP","Sản phẩm",180);
+        AddReportColumn(itemGrid,"SoLuong","Số lượng",80);
+        AddReportColumn(itemGrid,"GiaVon","Giá vốn",100);
+        AddReportColumn(itemGrid,"ThanhTien","Thành tiền",100);
+        items.Controls.Add(itemGrid,0,1);
+        layout.Controls.Add(items,0,3);
+        return page;
+    }
+
+    private static TabPage BuildConsolidatedReportTab()
+    {
+        var page=new TabPage("Báo cáo tổng hợp"){BackColor=Theme.Background,Padding=new Padding(8)};
+        var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(8)};
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,52));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,92));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        page.Controls.Add(layout);
+
+        var filters=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=true,Padding=new Padding(0,6,0,0)};
+        var start=new DateTimePicker{Format=DateTimePickerFormat.Short,Value=DateTime.Today.AddDays(-30),Width=130};
+        var end=new DateTimePicker{Format=DateTimePickerFormat.Short,Value=DateTime.Today,Width=130};
+        var create=Theme.Button("Tạo báo cáo",true);
+        filters.Controls.AddRange(new Control[]{Theme.Label("Từ ngày:"),start,Theme.Label("Đến ngày:"),end,create});
+        layout.Controls.Add(filters,0,0);
+
+        var metrics=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=3,RowCount=1};
+        for(int i=0;i<3;i++)metrics.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100f/3));
+        metrics.Controls.Add(ReportMetric("TỔNG NHẬP"),0,0);
+        metrics.Controls.Add(ReportMetric("TỔNG XUẤT"),1,0);
+        metrics.Controls.Add(ReportMetric("TỒN CUỐI KỲ"),2,0);
+        layout.Controls.Add(metrics,0,1);
+
+        var table=Theme.Grid();
+        AddReportColumn(table,"MaSP","Mã sản phẩm",75);
+        AddReportColumn(table,"TenSP","Tên sản phẩm",150);
+        AddReportColumn(table,"TonDau","Tồn đầu kỳ",100);
+        AddReportColumn(table,"Nhap","Nhập trong kỳ",110);
+        AddReportColumn(table,"Xuat","Xuất trong kỳ",110);
+        AddReportColumn(table,"TonCuoi","Tồn cuối kỳ",100);
+        layout.Controls.Add(table,0,2);
+        return page;
+    }
+
+    private TabPage BuildStockTab()
+    {
+        var page=new TabPage("NXT theo kỳ (hiện có)"){BackColor=Theme.Background,Padding=new Padding(8)};
+        var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=2,Padding=new Padding(8)};
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,54));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+        page.Controls.Add(layout);
+
+        var bar=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=true,Padding=new Padding(0,6,0,0)};
         bar.Controls.Add(Theme.Label("Từ ngày:"));bar.Controls.Add(start);
         bar.Controls.Add(Theme.Label("Đến ngày:"));bar.Controls.Add(end);
         var button=Theme.Button("Xem báo cáo",true);button.Click+=(_,_)=>Reload();bar.Controls.Add(button);
-        layout.Controls.Add(bar,0,1);layout.Controls.Add(grid,0,2);Reload();
+        layout.Controls.Add(bar,0,0);layout.Controls.Add(grid,0,1);Reload();
+        return page;
     }
+
+    private static Panel ReportMetric(string title)
+    {
+        var panel=new Panel{Dock=DockStyle.Fill,BackColor=Theme.PinkSoft,Margin=new Padding(5),Padding=new Padding(12)};
+        panel.Controls.Add(new Label
+        {
+            Text=$"{title}\n—",
+            Dock=DockStyle.Fill,
+            TextAlign=ContentAlignment.MiddleCenter,
+            Font=new Font("Segoe UI",12,FontStyle.Bold),
+            ForeColor=Theme.AccentDark
+        });
+        return panel;
+    }
+
+    private static Panel ReportPanel(string title)
+    {
+        var panel=new Panel{Dock=DockStyle.Fill,BackColor=Theme.Paper,Margin=new Padding(5),Padding=new Padding(10),BorderStyle=BorderStyle.FixedSingle};
+        panel.Controls.Add(new Label
+        {
+            Text=$"{title}\n\nKhu vực hiển thị",
+            Dock=DockStyle.Fill,
+            TextAlign=ContentAlignment.MiddleCenter,
+            Font=new Font("Segoe UI",11),
+            ForeColor=Theme.Muted
+        });
+        return panel;
+    }
+
+    private static void AddReportColumn(DataGridView grid,string name,string header,float fillWeight=100)
+    {
+        grid.Columns.Add(new DataGridViewTextBoxColumn{Name=name,HeaderText=header,FillWeight=fillWeight});
+    }
+
     private void Reload()
     {
         try{grid.DataSource=OperationsService.StockByPeriod(start.Value,end.Value);}
