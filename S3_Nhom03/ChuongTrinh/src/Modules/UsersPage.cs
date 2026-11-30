@@ -8,7 +8,7 @@ public sealed class UsersPage : UserControl
     private readonly Account account;
     private readonly bool isAdmin;
     private readonly DataGridView grid = Theme.Grid();
-    private readonly TextBox find = Theme.TextInput(360);
+    private readonly TextBox find = Theme.TextInput(320);
     public UsersPage(Account a)
     {
         account = a; isAdmin = a.Role == "Admin"; BackColor = Theme.Background;
@@ -19,7 +19,7 @@ public sealed class UsersPage : UserControl
         Controls.Add(layout);
         layout.Controls.Add(FormsUi.Title(isAdmin ? "Quản lý tài khoản nhân viên" : "Tài khoản cá nhân"), 0, 0);
         var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = true };
-        find.PlaceholderText = "Mã NV, tên đăng nhập, họ tên, SĐT hoặc email";
+        find.PlaceholderText = "Mã NV / tên TK / họ tên / SĐT / email";
         find.Enabled = isAdmin;
         bar.Controls.Add(find);
         var search = Theme.Button("Tìm kiếm"); search.Enabled = isAdmin;
@@ -47,6 +47,7 @@ public sealed class UsersPage : UserControl
                 button.AutoSizeMode = AutoSizeMode.GrowAndShrink;
                 button.MinimumSize = new Size(116, 38);
                 button.Padding = new Padding(12, 0, 12, 0);
+                button.Margin = new Padding(0, 0, 4, 0);
             }
         }
         layout.Controls.Add(bar, 0, 1); layout.Controls.Add(grid, 0, 2); Reload();
