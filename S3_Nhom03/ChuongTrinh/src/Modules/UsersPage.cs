@@ -6,6 +6,7 @@ public sealed class UsersPage:UserControl
 {
     private readonly Account account;
     private readonly DataGridView grid=Theme.Grid();
+    private readonly TextBox find=Theme.TextInput(300);
     public UsersPage(Account a)
     {
         account=a;BackColor=Theme.Background;
@@ -16,18 +17,37 @@ public sealed class UsersPage:UserControl
         Controls.Add(layout);
         layout.Controls.Add(FormsUi.Title("Quản lý tài khoản nhân viên"),0,0);
         var bar=new FlowLayoutPanel{Dock=DockStyle.Fill};
+        find.PlaceholderText="Mã NV, tên đăng nhập, họ tên, SĐT hoặc email";
+        find.Enabled=a.Role=="Admin";
+        bar.Controls.Add(find);
+        var search=Theme.Button("Tìm kiếm");search.Enabled=a.Role=="Admin";
+        search.Click+=(_,_)=>Reload(notifyWhenNoResults:true);bar.Controls.Add(search);
+        find.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;Reload(notifyWhenNoResults:true);}};
         var add=Theme.Button("+ Tạo tài khoản",true);add.Width=175;add.Enabled=a.Role=="Admin";
         add.Click+=(_,_)=>CreateUser();bar.Controls.Add(add);
         var lockAccount=Theme.Button("Khóa / Mở khóa");lockAccount.Width=165;lockAccount.Enabled=a.Role=="Admin";
         lockAccount.Click+=(_,_)=>Toggle();bar.Controls.Add(lockAccount);
         var details=Theme.Button("Xem chi tiết");
         details.Click+=(_,_)=>OpenDetails();bar.Controls.Add(details);
-        var reload=Theme.Button("Làm mới");reload.Click+=(_,_)=>Reload();bar.Controls.Add(reload);
+        var reload=Theme.Button("Làm mới");reload.Click+=(_,_)=>{find.Clear();Reload();};bar.Controls.Add(reload);
         layout.Controls.Add(bar,0,1);layout.Controls.Add(grid,0,2);Reload();
     }
-    private void Reload()
+    private void Reload(bool notifyWhenNoResults=false)
     {
-        try{grid.DataSource=Db.Table("SELECT t.MaTK,t.TenTK,t.VaiTro,t.TT,t.NgayTao,n.HoTen,n.MaNV FROM TaiKhoan t JOIN NhanVien n ON t.MaNV=n.MaNV ORDER BY t.MaTK ASC");}
+        try
+        {
+            string term=find.Text.Trim();
+            var results=Db.Table(@"SELECT t.MaTK,t.TenTK,t.VaiTro,t.TT,t.NgayTao,n.HoTen,n.MaNV
+                FROM TaiKhoan t JOIN NhanVien n ON t.MaNV=n.MaNV
+                WHERE (@term=N'' OR n.MaNV=TRY_CONVERT(INT,@term) OR t.TenTK LIKE @pattern
+                    OR n.HoTen LIKE @pattern OR COALESCE(n.SDT,'') LIKE @pattern OR COALESCE(n.Email,'') LIKE @pattern)
+                ORDER BY n.MaNV ASC",
+                Db.P("@term",term),Db.P("@pattern","%"+term+"%"));
+            grid.DataSource=results;
+            if(notifyWhenNoResults && results.Rows.Count==0)
+                MessageBox.Show("Không tìm thấy nhân viên phù hợp.","Kết quả tìm kiếm",
+                    MessageBoxButtons.OK,MessageBoxIcon.Information);
+        }
         catch(Exception ex){FormsUi.Error(ex);}
     }
     private void OpenDetails()
@@ -227,6 +247,10 @@ public sealed class UsersPage:UserControl
             }
             catch(Exception ex){FormsUi.Error(ex);}
         });
-        if(form.ShowDialog(FindForm())==DialogResult.OK)Reload();
+        if(form.ShowDialog(FindForm())==DialogResult.OK)
+        {
+            find.Clear();
+            Reload();
+        }
     }
 }

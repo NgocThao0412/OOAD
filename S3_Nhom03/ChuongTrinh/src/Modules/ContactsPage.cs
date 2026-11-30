@@ -7,11 +7,13 @@ public sealed class ContactsPage:UserControl
 {
     private readonly Account current;
     private readonly string table,pk,nameField;
+    private readonly bool customers;
     private readonly DataGridView grid=Theme.Grid();
     private readonly TextBox find=Theme.TextInput(260);
     public ContactsPage(Account current,string kind)
     {
         this.current=current;
+        customers=kind=="Khách hàng";
         (table,pk,nameField)=kind switch
         {
             "Khách hàng" => ("KhachHang","MaKH","HoTen"),
@@ -26,7 +28,14 @@ public sealed class ContactsPage:UserControl
         Controls.Add(layout);
         layout.Controls.Add(FormsUi.Title("Quản lý "+kind.ToLowerInvariant()),0,0);
         var bar=new FlowLayoutPanel{Dock=DockStyle.Fill};bar.Controls.Add(find);
-        var search=Theme.Button("Tìm kiếm");search.Click+=(_,_)=>Reload();bar.Controls.Add(search);
+        find.PlaceholderText=customers?"Mã KH, họ tên, SĐT hoặc email":"Tìm theo tên nhà cung cấp";
+        var search=Theme.Button("Tìm kiếm");search.Click+=(_,_)=>Reload(notifyWhenNoResults:true);bar.Controls.Add(search);
+        find.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;Reload(notifyWhenNoResults:true);}};
+        if(customers)
+        {
+            var history=Theme.Button("Thông tin / lịch sử");history.Width=175;
+            history.Click+=(_,_)=>OpenCustomerHistory();bar.Controls.Add(history);
+        }
         var create=Theme.Button("+ Thêm",true);bar.Controls.Add(create);
         var update=Theme.Button("Sửa");bar.Controls.Add(update);
         var delete=Theme.Button("Xóa");bar.Controls.Add(delete);
@@ -37,9 +46,114 @@ public sealed class ContactsPage:UserControl
         delete.Click+=(_,_)=>Delete();
         Reload();
     }
-    private void Reload()
+    private void Reload(bool notifyWhenNoResults=false)
     {
-        try { grid.DataSource=Db.Table($"SELECT {pk},{nameField},SDT,Email,DiaChi FROM {table} WHERE {nameField} LIKE @q ORDER BY {pk} ASC",Db.P("@q","%"+find.Text.Trim()+"%")); }
+        try
+        {
+            string term=find.Text.Trim();
+            if(customers)
+            {
+                var results=Db.Table(@"SELECT MaKH,HoTen,SDT,Email,DiaChi
+                    FROM KhachHang
+                    WHERE (@term=N'' OR MaKH=TRY_CONVERT(INT,@term) OR HoTen LIKE @pattern
+                        OR COALESCE(SDT,'') LIKE @pattern OR COALESCE(Email,'') LIKE @pattern)
+                    ORDER BY MaKH ASC",
+                    Db.P("@term",term),Db.P("@pattern","%"+term+"%"));
+                grid.DataSource=results;
+                if(notifyWhenNoResults && results.Rows.Count==0)
+                    MessageBox.Show("Không tìm thấy khách hàng phù hợp.","Kết quả tra cứu",
+                        MessageBoxButtons.OK,MessageBoxIcon.Information);
+                return;
+            }
+
+            grid.DataSource=Db.Table(
+                $"SELECT {pk},{nameField},SDT,Email,DiaChi FROM {table} WHERE {nameField} LIKE @q ORDER BY {pk} ASC",
+                Db.P("@q","%"+term+"%"));
+        }
+        catch(Exception ex){FormsUi.Error(ex);}
+    }
+    private void OpenCustomerHistory()
+    {
+        if(!customers)return;
+        if(grid.CurrentRow?.DataBoundItem is not DataRowView selected)
+        {
+            MessageBox.Show("Chọn một khách hàng trước.");
+            return;
+        }
+
+        try
+        {
+            int id=Convert.ToInt32(selected["MaKH"]);
+            var customerData=Db.Table(
+                "SELECT MaKH,HoTen,SDT,Email,DiaChi FROM KhachHang WHERE MaKH=@id",
+                Db.P("@id",id));
+            if(customerData.Rows.Count==0)throw new InvalidOperationException("Khách hàng không còn tồn tại.");
+            var customer=customerData.Rows[0];
+            var orders=Db.Table(@"SELECT MaDH AS [Mã đơn hàng],NgayDat AS [Ngày đặt],TongTien AS [Tổng tiền],
+                    PTTT AS [Phương thức thanh toán],TTThanhToan AS [Trạng thái thanh toán],TTDon AS [Trạng thái đơn]
+                FROM DonHang
+                WHERE MaKH=@id
+                ORDER BY MaDH ASC",Db.P("@id",id));
+
+            using var dialog=new Form
+            {
+                Text="Thông tin và lịch sử mua hàng",
+                StartPosition=FormStartPosition.CenterParent,
+                ClientSize=new Size(1000,680),
+                MinimumSize=new Size(800,540),
+                BackColor=Theme.Background
+            };
+            var layout=new TableLayoutPanel
+            {
+                Dock=DockStyle.Fill,
+                Padding=new Padding(16),
+                ColumnCount=1,
+                RowCount=4
+            };
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,48));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,130));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,48));
+            dialog.Controls.Add(layout);
+            layout.Controls.Add(FormsUi.Title("Thông tin khách hàng và lịch sử mua hàng"),0,0);
+
+            string Display(string column)=>
+                customer[column]==DBNull.Value || string.IsNullOrWhiteSpace(Convert.ToString(customer[column]))
+                    ?"Chưa cập nhật"
+                    :Convert.ToString(customer[column])!;
+            var info=Theme.Label(
+                $"Mã KH: {customer["MaKH"]}\r\nHọ tên: {Display("HoTen")}\r\nSố điện thoại: {Display("SDT")}\r\nEmail: {Display("Email")}\r\nĐịa chỉ: {Display("DiaChi")}");
+            info.AutoSize=false;
+            info.Dock=DockStyle.Fill;
+            info.TextAlign=ContentAlignment.MiddleLeft;
+            info.Padding=new Padding(8);
+            layout.Controls.Add(info,0,1);
+
+            if(orders.Rows.Count==0)
+            {
+                var empty=Theme.Label("Khách hàng chưa có lịch sử mua hàng.");
+                empty.Dock=DockStyle.Fill;
+                empty.TextAlign=ContentAlignment.MiddleCenter;
+                layout.Controls.Add(empty,0,2);
+            }
+            else
+            {
+                var historyGrid=Theme.Grid();
+                historyGrid.DataSource=orders;
+                if(historyGrid.Columns.Contains("Ngày đặt"))
+                    historyGrid.Columns["Ngày đặt"]!.DefaultCellStyle.Format="dd/MM/yyyy HH:mm";
+                if(historyGrid.Columns.Contains("Tổng tiền"))
+                    historyGrid.Columns["Tổng tiền"]!.DefaultCellStyle.Format="N0";
+                layout.Controls.Add(historyGrid,0,2);
+            }
+
+            var close=Theme.Button("Đóng");
+            close.Anchor=AnchorStyles.Right;
+            close.Click+=(_,_)=>dialog.Close();
+            layout.Controls.Add(close,0,3);
+            dialog.CancelButton=close;
+            dialog.ShowDialog(FindForm());
+        }
         catch(Exception ex){FormsUi.Error(ex);}
     }
     private void Edit(DataRowView? row)
