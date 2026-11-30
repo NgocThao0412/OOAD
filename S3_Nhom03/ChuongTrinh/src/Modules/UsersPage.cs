@@ -8,7 +8,7 @@ public sealed class UsersPage : UserControl
     private readonly Account account;
     private readonly bool isAdmin;
     private readonly DataGridView grid = Theme.Grid();
-    private readonly TextBox find = Theme.TextInput(300);
+    private readonly TextBox find = Theme.TextInput(360);
     public UsersPage(Account a)
     {
         account = a; isAdmin = a.Role == "Admin"; BackColor = Theme.Background;
@@ -39,6 +39,16 @@ public sealed class UsersPage : UserControl
         editProfile.Click += (_, _) => EditProfile(); bar.Controls.Add(editProfile);
         var changePassword = Theme.Button("Đổi mật khẩu");
         changePassword.Click += (_, _) => ChangePassword(); bar.Controls.Add(changePassword);
+        foreach (Control control in bar.Controls)
+        {
+            if (control is Button button)
+            {
+                button.AutoSize = true;
+                button.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+                button.MinimumSize = new Size(116, 38);
+                button.Padding = new Padding(12, 0, 12, 0);
+            }
+        }
         layout.Controls.Add(bar, 0, 1); layout.Controls.Add(grid, 0, 2); Reload();
     }
     private static string Display(string? value) => string.IsNullOrWhiteSpace(value) ? "Chưa cập nhật" : value;
