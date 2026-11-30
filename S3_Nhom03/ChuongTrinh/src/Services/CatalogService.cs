@@ -211,17 +211,30 @@ public static class CatalogService
         Demand(a);
         return Db.Transaction((conn, tx) =>
         {
-            int references = Convert.ToInt32(Db.CommandScalar(conn, tx, @"SELECT
-                (SELECT COUNT(*) FROM ChiTietPhieuNhap WHERE MaSP=@id)+
-                (SELECT COUNT(*) FROM ChiTietDonHang WHERE MaSP=@id)+
-                (SELECT COUNT(*) FROM CauHinhGiaBan WHERE MaSP=@id)", Db.P("@id", id)));
-            if (references > 0)
+            object? productId = Db.CommandScalar(conn, tx,
+                "SELECT MaSP FROM dbo.SanPham WITH (UPDLOCK,HOLDLOCK) WHERE MaSP=@id", Db.P("@id", id));
+            if (productId is null)
+                throw new InvalidOperationException("Sản phẩm không còn tồn tại.");
+
+            decimal currentStock = Convert.ToDecimal(Db.CommandScalar(conn, tx,
+                "SELECT COALESCE(SUM(CONVERT(BIGINT,SLCon)),0) FROM dbo.LoHang WITH (UPDLOCK,HOLDLOCK) WHERE MaSP=@id",
+                Db.P("@id", id)));
+            long references = Convert.ToInt64(Db.CommandScalar(conn, tx, @"SELECT
+                (SELECT COUNT_BIG(*) FROM dbo.ChiTietPhieuNhap WITH (UPDLOCK,HOLDLOCK) WHERE MaSP=@id)+
+                (SELECT COUNT_BIG(*) FROM dbo.ChiTietDonHang WITH (UPDLOCK,HOLDLOCK) WHERE MaSP=@id)+
+                (SELECT COUNT_BIG(*) FROM dbo.CauHinhGiaBan WITH (UPDLOCK,HOLDLOCK) WHERE MaSP=@id)",
+                Db.P("@id", id)));
+
+            if (currentStock > 0 || references > 0)
             {
-                Db.CommandRun(conn, tx, "UPDATE SanPham SET TT=N'Ẩn' WHERE MaSP=@id", Db.P("@id", id));
-                return "Sản phẩm đã phát sinh dữ liệu nghiệp vụ: đã được ẩn để bảo toàn lịch sử.";
+                if (Db.CommandRun(conn, tx, "UPDATE dbo.SanPham SET TT=N'Ẩn' WHERE MaSP=@id", Db.P("@id", id)) != 1)
+                    throw new InvalidOperationException("Không thể cập nhật trạng thái sản phẩm.");
+                return "Sản phẩm còn tồn kho hoặc có dữ liệu nghiệp vụ liên quan nên đã được ẩn để bảo toàn dữ liệu.";
             }
-            Db.CommandRun(conn, tx, "DELETE FROM SanPham WHERE MaSP=@id", Db.P("@id", id));
-            return "Đã xóa sản phẩm chưa phát sinh giao dịch.";
+
+            if (Db.CommandRun(conn, tx, "DELETE FROM dbo.SanPham WHERE MaSP=@id", Db.P("@id", id)) != 1)
+                throw new InvalidOperationException("Không thể xóa sản phẩm.");
+            return "Sản phẩm không còn tồn kho và chưa phát sinh dữ liệu nghiệp vụ nên đã được xóa vĩnh viễn.";
         });
     }
 }
