@@ -97,6 +97,8 @@ public sealed class OperationPage : UserControl
     private readonly Account account;
     private readonly DataGridView grid = Theme.Grid();
     private readonly TextBox search = Theme.TextInput(300);
+    private readonly DateTimePicker receiptStart = new() { Format=DateTimePickerFormat.Short, ShowCheckBox=true, Checked=false };
+    private readonly DateTimePicker receiptEnd = new() { Format=DateTimePickerFormat.Short, ShowCheckBox=true, Checked=false };
     public OperationPage(Account a, bool receipt) {
         account = a; receiving = receipt;
         var ui = PreviewUi.Page(this, receiving ? "Quản lý nhập kho" : "Quản lý đơn hàng", !receiving);
@@ -112,8 +114,24 @@ public sealed class OperationPage : UserControl
             VisibleChanged += (_, _) => { if (Visible) Reload(); };
         }
         else {
-            bar.Controls.Add(PreviewUi.Button("+ Nhập hàng", true, Receive));
-            bar.Controls.Add(PreviewUi.Button("Tải lại", false, () => { search.Clear(); Reload(); }));
+            search.PlaceholderText="Mã phiếu / mã hoặc tên NCC";
+            search.AutoSize=false;search.Height=42;search.Margin=new Padding(0,0,10,6);
+            var filters=PreviewUi.Bar();filters.Controls.Add(search);
+            receiptStart.Width=125;receiptEnd.Width=125;
+            filters.Controls.Add(Theme.Label("Từ ngày"));filters.Controls.Add(receiptStart);
+            filters.Controls.Add(Theme.Label("Đến ngày"));filters.Controls.Add(receiptEnd);
+            filters.Controls.Add(PreviewUi.Button("Tra cứu",false,()=>Reload(true)));
+            filters.Controls.Add(PreviewUi.Button("Làm mới",false,()=>{search.Clear();receiptStart.Checked=receiptEnd.Checked=false;Reload();}));
+            ui.Controls.Add(filters,0,1);
+            search.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;Reload(true);}};
+            bool canWrite=AuthService.CanManageCatalog(account);
+            bar.Controls.Add(PreviewUi.Button("+ Nhập hàng",true,Receive));
+            bar.Controls.Add(PreviewUi.Button("Sửa phiếu",false,EditSelectedReceipt));
+            bar.Controls.Add(PreviewUi.Button("Hủy phiếu",false,CancelReceipt));
+            bar.Controls.Add(PreviewUi.Button("Xem chi tiết",false,ShowReceiptDetail));
+            bar.Controls.Add(PreviewUi.Button("Hoàn tất phiếu",false,CompleteReceipt));
+            foreach(Control c in bar.Controls)if(c.Text!="Xem chi tiết")c.Enabled=canWrite;
+            grid.CellDoubleClick+=(_,e)=>{if(e.RowIndex>=0)ShowReceiptDetail();};
         }
         ui.Controls.Add(bar, 0, 2);
         PreviewUi.Grid(grid); ui.Controls.Add(grid, 0, 3);
@@ -122,8 +140,7 @@ public sealed class OperationPage : UserControl
     private void Reload(bool notifyEmpty = false) {
         try {
             if (receiving)
-                grid.DataSource = Db.Table(@"SELECT pn.MaPN,pn.NgayNhap,n.TenNCC,nv.HoTen,pn.TongTien,pn.TT
-                    FROM PhieuNhapKho pn JOIN NhaCungCap n ON n.MaNCC=pn.MaNCC JOIN NhanVien nv ON nv.MaNV=pn.MaNV ORDER BY pn.MaPN DESC");
+                grid.DataSource=OperationsService.Receipts(search.Text,receiptStart.Checked?receiptStart.Value:null,receiptEnd.Checked?receiptEnd.Value:null);
             else {
                 var orders = OrderPreview.Orders;
                 var t = orders.Clone();
@@ -138,6 +155,7 @@ public sealed class OperationPage : UserControl
             for (int i = 0; i < headers.Length; i++) grid.Columns[i].HeaderText = headers[i];
             grid.Columns["TongTien"]!.DefaultCellStyle.Format = "#,0.##";
             grid.Columns[receiving ? "NgayNhap" : "NgayDat"]!.DefaultCellStyle.Format = "dd/MM/yyyy HH:mm";
+            if (receiving && notifyEmpty && grid.Rows.Count == 0) MessageBox.Show("Không tìm thấy kết quả.", "Tra cứu phiếu nhập kho");
             if (!receiving && notifyEmpty && grid.Rows.Count == 0) MessageBox.Show("Không tìm thấy kết quả.", "Tra cứu đơn hàng");
         }
         catch (Exception ex) { FormsUi.Error(ex); }
@@ -218,25 +236,115 @@ public sealed class OperationPage : UserControl
         ActionButton("Đóng", form.Close); AddWide(bar, 3);
         if (form.ShowDialog(FindForm()) == DialogResult.OK) Reload();
     }
-    private void Receive() {
+    private int SelectedReceiptId() {
+        if(grid.CurrentRow?.DataBoundItem is not DataRowView row)throw new InvalidOperationException("Vui lòng chọn phiếu nhập kho.");
+        return Convert.ToInt32(row["MaPN"]);
+    }
+    private void Receive() => EditReceipt(null);
+    private void EditSelectedReceipt() {
         try {
-            var parties = OperationsService.Suppliers();
-            var products = OperationsService.Products();
-            if (parties.Rows.Count == 0 || products.Rows.Count == 0) throw new InvalidOperationException("Cần có đối tác và sản phẩm đang bán trước khi lập chứng từ.");
-            var party = FormsUi.Combo(); party.DataSource = parties; party.ValueMember = "MaNCC"; party.DisplayMember = "TenNCC";
-            var item = FormsUi.Combo(); item.DataSource = products; item.ValueMember = "MaSP"; item.DisplayMember = "TenSP";
-            var quantity = FormsUi.Field("1"); var cost = FormsUi.Field("0");
-            var expiry = new DateTimePicker { Format = DateTimePickerFormat.Short, Value = DateTime.Today.AddDays(2) };
-            if (PreviewUi.Editor(this, "Lập phiếu nhập và tạo lô", new (string, Control)[] { ("Nhà cung cấp", party), ("Sản phẩm", item),
-                ("Số lượng", quantity), ("Giá vốn / chiếc", cost), ("Ngày hết hạn", expiry) }, "Lưu thay đổi", () =>
-            {
-                if (!int.TryParse(quantity.Text, out int qty) || qty <= 0) throw new ArgumentException("Số lượng phải là số nguyên dương.");
-                if (!decimal.TryParse(cost.Text, out decimal c)) throw new ArgumentException("Giá vốn không hợp lệ.");
-                int id = OperationsService.Receive(account, Convert.ToInt32(party.SelectedValue), Convert.ToInt32(item.SelectedValue), qty, c, expiry.Value);
-                MessageBox.Show($"Đã lưu chứng từ mã {id} vào SQL Server.", "Thành công");
-            }, sample: false)) Reload();
-        }
-        catch (Exception ex) { FormsUi.Error(ex); }
+            var receipt=OperationsService.GetReceipt(SelectedReceiptId());
+            if(receipt.Status!="Bản nháp")throw new InvalidOperationException("Chỉ sửa phiếu bản nháp.");
+            EditReceipt(receipt);
+        } catch(Exception ex){FormsUi.Error(ex);}
+    }
+    private void EditReceipt(OperationsService.ReceiptInfo? original) {
+        try {
+            var parties=OperationsService.Suppliers(); var products=OperationsService.Products();
+            if(parties.Rows.Count==0 || products.Rows.Count==0)throw new InvalidOperationException("Cần có nhà cung cấp và sản phẩm đang bán.");
+            if(original is not null) {
+                foreach(var old in original.Lines)
+                    if(!products.AsEnumerable().Any(r=>Convert.ToInt32(r["MaSP"])==old.ProductId))
+                        products.Rows.Add(old.ProductId,old.Name,0m);
+            }
+            string title=original is null?"Lập phiếu nhập kho mới":$"Sửa phiếu nhập kho #{original.Id}";
+            using var form=new Form {Text=title,StartPosition=FormStartPosition.CenterParent,AutoScaleMode=AutoScaleMode.Font,
+                ClientSize=new Size(860,470),MinimumSize=new Size(600,390)};
+            var ui=PreviewUi.Page(form,title,false);
+            var party=FormsUi.Combo();party.Dock=DockStyle.None;party.Width=300;
+            party.DataSource=parties;party.ValueMember="MaNCC";party.DisplayMember="TenNCC";
+            if(original is not null)party.SelectedValue=original.SupplierId;
+            var header=PreviewUi.Bar();header.Controls.Add(Theme.Label("Nhà cung cấp"));header.Controls.Add(party);
+            ui.Controls.Add(header,0,1);
+            var lines=Theme.Grid();PreviewUi.Grid(lines);lines.ReadOnly=false;lines.AllowUserToAddRows=false;lines.AllowUserToDeleteRows=false;
+            lines.SelectionMode=DataGridViewSelectionMode.CellSelect;lines.MultiSelect=false;
+            lines.Columns.Add(new DataGridViewComboBoxColumn {Name="Product",HeaderText="Sản phẩm",DataSource=products,
+                ValueMember="MaSP",DisplayMember="TenSP",ValueType=typeof(int),FillWeight=200});
+            lines.Columns.Add(new DataGridViewTextBoxColumn {Name="Quantity",HeaderText="Số lượng"});
+            lines.Columns.Add(new DataGridViewTextBoxColumn {Name="Cost",HeaderText="Giá vốn / chiếc"});
+            lines.DataError+=(_,e)=>{e.ThrowException=false;FormsUi.Error(new ArgumentException("Dữ liệu dòng sản phẩm không hợp lệ."));};
+            if(original is not null)foreach(var line in original.Lines)lines.Rows.Add(line.ProductId,line.Quantity,line.Cost);
+            if(lines.Rows.Count==0)lines.Rows.Add(Convert.ToInt32(products.Rows[0]["MaSP"]),1,0m);
+            var bar=PreviewUi.Bar();
+            bar.Controls.Add(PreviewUi.Button("+ Thêm dòng",false,()=>{lines.Rows.Add(null,1,0m);}));
+            bar.Controls.Add(PreviewUi.Button("Bỏ dòng",false,()=>{
+                if(lines.CurrentRow is not null && MessageBox.Show(form,"Bỏ dòng sản phẩm đang chọn khỏi bản nháp?","Xác nhận",MessageBoxButtons.YesNo)==DialogResult.Yes)
+                    lines.Rows.RemoveAt(lines.CurrentRow.Index);
+            }));
+            bar.Controls.Add(PreviewUi.Button("Lưu bản nháp",true,()=>{
+                try {
+                    if(!lines.EndEdit())throw new ArgumentException("Dữ liệu dòng sản phẩm không hợp lệ.");
+                    if(party.SelectedValue is not int supplier)throw new ArgumentException("Chọn nhà cung cấp.");
+                    var items=new List<OperationsService.ReceiptLineInput>();
+                    foreach(DataGridViewRow row in lines.Rows) {
+                        if(row.Cells["Product"].Value is not int product)throw new ArgumentException("Chọn sản phẩm cho từng dòng.");
+                        if(!int.TryParse(Convert.ToString(row.Cells["Quantity"].Value),out int qty)||qty<=0)
+                            throw new ArgumentException("Số lượng phải là số nguyên dương.");
+                        if(!decimal.TryParse(Convert.ToString(row.Cells["Cost"].Value),out decimal cost)||cost<0)
+                            throw new ArgumentException("Giá vốn không hợp lệ.");
+                        items.Add(new OperationsService.ReceiptLineInput(product,qty,cost));
+                    }
+                    int id=OperationsService.SaveReceiptDraft(account,original,supplier,items);
+                    MessageBox.Show(form,$"Đã lưu bản nháp phiếu nhập #{id}.","Thành công");form.DialogResult=DialogResult.OK;
+                }catch(Exception ex){FormsUi.Error(ex);}
+            }));
+            bar.Controls.Add(PreviewUi.Button("Đóng",false,form.Close));
+            ui.Controls.Add(bar,0,2);ui.Controls.Add(lines,0,3);
+            if(form.ShowDialog(FindForm())==DialogResult.OK)Reload();
+        }catch(Exception ex){FormsUi.Error(ex);}
+    }
+    private void ShowReceiptDetail() {
+        try {
+            var receipt=OperationsService.GetReceipt(SelectedReceiptId());
+            string title=$"Chi tiết phiếu nhập kho #{receipt.Id}";
+            using var form=new Form {Text=title,StartPosition=FormStartPosition.CenterParent,AutoScaleMode=AutoScaleMode.Font,
+                ClientSize=new Size(860,450),MinimumSize=new Size(600,350)};
+            var ui=PreviewUi.Page(form,title,false);
+            ui.Controls.Add(Theme.Label($"Nhà cung cấp: {receipt.Supplier}\nNhân viên: {receipt.Employee}\nNgày nhập/lập: {receipt.Date:dd/MM/yyyy HH:mm}\nTổng tiền: {receipt.Total:#,0.##} đ\nTrạng thái: {receipt.Status}"),0,1);
+            var bar=PreviewUi.Bar();bar.Controls.Add(PreviewUi.Button("Đóng",false,form.Close));ui.Controls.Add(bar,0,2);
+            var detail=Theme.Grid();PreviewUi.Grid(detail);
+            var table=new DataTable();table.Columns.Add("Mã SP",typeof(int));table.Columns.Add("Tên sản phẩm");
+            table.Columns.Add("Số lượng",typeof(int));table.Columns.Add("Giá vốn",typeof(decimal));table.Columns.Add("Thành tiền",typeof(decimal));
+            table.Columns.Add("HSD sớm nhất");
+            foreach(var line in receipt.Lines)table.Rows.Add(line.ProductId,line.Name,line.Quantity,line.Cost,line.Quantity*line.Cost,
+                line.Expiry?.ToString("dd/MM/yyyy")??"Chưa xác định");
+            detail.DataSource=table;detail.Columns["Giá vốn"]!.DefaultCellStyle.Format="#,0.##";detail.Columns["Thành tiền"]!.DefaultCellStyle.Format="#,0.##";
+            ui.Controls.Add(detail,0,3);form.ShowDialog(FindForm());
+        }catch(Exception ex){FormsUi.Error(ex);}
+    }
+    private void CancelReceipt() {
+        try {
+            var receipt=OperationsService.GetReceipt(SelectedReceiptId());
+            if(receipt.Status!="Bản nháp")throw new InvalidOperationException("Chỉ hủy phiếu bản nháp.");
+            if(MessageBox.Show($"Xác nhận hủy phiếu nhập #{receipt.Id}?","Xác nhận hủy",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+            OperationsService.CancelReceipt(account,receipt);MessageBox.Show("Đã hủy phiếu nhập kho.","Thành công");Reload();
+        }catch(Exception ex){FormsUi.Error(ex);}
+    }
+    private void CompleteReceipt() {
+        try {
+            var receipt=OperationsService.GetReceipt(SelectedReceiptId());
+            if(receipt.Status!="Bản nháp")throw new InvalidOperationException("Chỉ hoàn tất phiếu bản nháp.");
+            if(receipt.Lines.Count==0)throw new InvalidOperationException("Phiếu không có sản phẩm.");
+            var fields=new List<(string Label,Control Field)>();var dates=new Dictionary<int,DateTimePicker>();
+            foreach(var line in receipt.Lines) {
+                var date=new DateTimePicker {Format=DateTimePickerFormat.Short,MinDate=DateTime.Today,Value=DateTime.Today.AddDays(2)};
+                dates.Add(line.Id,date);fields.Add(($"HSD - {line.Name}",date));
+            }
+            if(PreviewUi.Editor(this,$"Hoàn tất phiếu nhập #{receipt.Id}",fields.ToArray(),"Xác nhận hoàn tất",()=>{
+                OperationsService.CompleteReceipt(account,receipt,dates.ToDictionary(x=>x.Key,x=>x.Value.Value));
+                MessageBox.Show("Đã hoàn tất phiếu nhập và tạo lô hàng.","Thành công");
+            },sample:false))Reload();
+        }catch(Exception ex){FormsUi.Error(ex);}
     }
 }
 public sealed class StockReportPage:UserControl
