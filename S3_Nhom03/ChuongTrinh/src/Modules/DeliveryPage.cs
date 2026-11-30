@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Data;
 using System.Drawing;
 using System.Linq;
@@ -283,6 +283,13 @@ public sealed class DeliveryPage : UserControl
                             throw new InvalidOperationException("Phiếu giao nhận không tồn tại.");
                         if (oldStatus is "Giao thành công" or "Giao thất bại")
                             throw new InvalidOperationException("Phiếu giao nhận đã kết thúc, không thể sửa.");
+                        if (oldStatus == "Đang giao" && string.IsNullOrWhiteSpace(assigned))
+                            throw new InvalidOperationException("Phiếu đang giao phải có người giao hàng.");
+                        int cancelledOrder = Convert.ToInt32(Db.CommandScalar(conn, tx, @"
+                            SELECT COUNT(*) FROM DonHang WHERE TTDon<>N'Đã xử lý'
+                              AND MaDH=(SELECT MaDH FROM GiaoNhan WHERE MaGN=@id)", Db.P("@id", deliveryId)));
+                        if (cancelledOrder != 0)
+                            throw new InvalidOperationException("Đơn hàng không ở trạng thái Đã xử lý, không thể sửa vận chuyển.");
 
                         Db.CommandRun(conn, tx, @"
                             UPDATE GiaoNhan SET NguoiNhan=@name, SDTNhan=@phone, DiaChiNhan=@address,
@@ -335,7 +342,12 @@ public sealed class DeliveryPage : UserControl
             else if (current == "Đang giao") next.Items.AddRange(new[] { "Giao thành công", "Giao thất bại" });
             else throw new InvalidOperationException("Trạng thái hiện tại không được hỗ trợ: " + current);
             next.SelectedIndex = 0;
-            var cod = FormsUi.Field("0");
+            object? expectedCodValue = Db.Scalar(@"
+                SELECT CASE WHEN d.PTTT=N'COD' AND d.TTThanhToan=N'Chưa thanh toán'
+                            THEN d.TongTien ELSE 0 END
+                FROM DonHang d JOIN GiaoNhan g ON d.MaDH=g.MaDH WHERE g.MaGN=@id",
+                Db.P("@id", deliveryId));
+            var cod = FormsUi.Field(Convert.ToDecimal(expectedCodValue ?? 0m).ToString("0.##"));
             var reason = FormsUi.Field("", 255);
             FormsUi.AddField(ui, 1, "Trạng thái mới *", next);
             FormsUi.AddField(ui, 2, "COD thực thu (nếu thành công)", cod);
@@ -376,9 +388,19 @@ public sealed class DeliveryPage : UserControl
                         if (string.IsNullOrWhiteSpace(storedCourier))
                             throw new InvalidOperationException("Phiếu giao nhận chưa được phân công người giao.");
                         int cancelled = Convert.ToInt32(Db.CommandScalar(conn, tx, @"
-                            SELECT COUNT(*) FROM DonHang WHERE TTDon=N'Đã hủy'
+                            SELECT COUNT(*) FROM DonHang WHERE TTDon<>N'Đã xử lý'
                               AND MaDH=(SELECT MaDH FROM GiaoNhan WHERE MaGN=@id)", Db.P("@id", deliveryId)));
-                        if (cancelled > 0) throw new InvalidOperationException("Đơn hàng đã hủy, không thể cập nhật giao nhận.");
+                        if (cancelled > 0) throw new InvalidOperationException("Đơn hàng không ở trạng thái Đã xử lý, không thể cập nhật giao nhận.");
+                        if (newStatus == "Giao thành công")
+                        {
+                            decimal expectedCod = Convert.ToDecimal(Db.CommandScalar(conn, tx, @"
+                                SELECT CASE WHEN d.PTTT=N'COD' AND d.TTThanhToan=N'Chưa thanh toán'
+                                            THEN d.TongTien ELSE 0 END
+                                FROM DonHang d JOIN GiaoNhan g ON d.MaDH=g.MaDH WHERE g.MaGN=@id",
+                                Db.P("@id", deliveryId)) ?? 0m);
+                            if (collected != expectedCod)
+                                throw new ArgumentException($"COD thực thu phải bằng {expectedCod:N0} đồng theo đơn hàng.");
+                        }
 
                         Db.CommandRun(conn, tx, @"
                             UPDATE GiaoNhan
@@ -390,9 +412,14 @@ public sealed class DeliveryPage : UserControl
 
                         if (newStatus == "Giao thành công")
                             Db.CommandRun(conn, tx, @"
-                                UPDATE DonHang SET NgayGiao=SYSDATETIME()
+                                UPDATE DonHang
+                                SET NgayGiao=SYSDATETIME(),
+                                    TTThanhToan=CASE WHEN PTTT=N'COD'
+                                                     AND TTThanhToan=N'Chưa thanh toán'
+                                                     AND TongTien=@cod THEN N'Đã thanh toán'
+                                                     ELSE TTThanhToan END
                                 WHERE MaDH=(SELECT MaDH FROM GiaoNhan WHERE MaGN=@id)",
-                                Db.P("@id", deliveryId));
+                                Db.P("@id", deliveryId), Db.P("@cod", collected));
 
                         string note = newStatus == "Giao thành công"
                             ? $"Giao thành công; COD thực thu: {collected:N0} đ"

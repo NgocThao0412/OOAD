@@ -8,14 +8,16 @@ using OOAD.Bakery.Services;
 
 namespace OOAD.Bakery.Modules;
 
-// Đọc dữ liệu mẫu từ SQL; thao tác minh họa chỉ thay đổi bộ nhớ.
+// Order operations are persisted in SQL Server (no local state simulation).
 internal static class OrderPreview
 {
-    private static DataTable? orders, items;
-    internal static DataTable Orders => orders ??= Load(@"SELECT d.MaDH,k.HoTen,d.NgayDat,d.TongTien,d.PTTT,d.TTThanhToan,d.TTDon,
+    // Always load current order data from SQL Server.
+    internal static DataTable Orders => Load(@"SELECT d.MaDH,k.HoTen,d.NgayDat,d.TongTien,d.PTTT,d.TTThanhToan,d.TTDon,
+        COALESCE(g.TTGiao, N'Chưa tạo giao nhận') AS TTGiao,
         d.LyDoHuy,y.TT AS TTHoanTien,y.PTNhanTien FROM DonHang d JOIN KhachHang k ON k.MaKH=d.MaKH
+        LEFT JOIN GiaoNhan g ON g.MaDH=d.MaDH
         LEFT JOIN YeuCauHoanTien y ON y.MaDH=d.MaDH ORDER BY d.MaDH DESC", true);
-    internal static DataTable Items => items ??= Load(@"SELECT ct.MaDH,s.TenSP,ct.SL,ct.DonGia,ct.ThanhTien AS TongTien
+    internal static DataTable Items => Load(@"SELECT ct.MaDH,s.TenSP,ct.SL,ct.DonGia,ct.ThanhTien AS TongTien
         FROM ChiTietDonHang ct JOIN SanPham s ON s.MaSP=ct.MaSP ORDER BY ct.MaCTDH");
     private static DataTable Load(string sql, bool key = false) {
         var t = Db.Table(sql);
@@ -123,15 +125,16 @@ public sealed class OperationPage : UserControl
                 grid.DataSource = Db.Table(@"SELECT pn.MaPN,pn.NgayNhap,n.TenNCC,nv.HoTen,pn.TongTien,pn.TT
                     FROM PhieuNhapKho pn JOIN NhaCungCap n ON n.MaNCC=pn.MaNCC JOIN NhanVien nv ON nv.MaNV=pn.MaNV ORDER BY pn.MaPN DESC");
             else {
-                var t = OrderPreview.Orders.Clone();
+                var orders = OrderPreview.Orders;
+                var t = orders.Clone();
                 string q = search.Text.Trim();
-                foreach (DataRow row in OrderPreview.Orders.Rows)
+                foreach (DataRow row in orders.Rows)
                     if (q == "" || row["MaDH"].ToString() == q || row["HoTen"].ToString()!.Contains(q, StringComparison.OrdinalIgnoreCase)) t.ImportRow(row);
                 grid.DataSource = t;
-                for (int i = 7; i < grid.Columns.Count; i++) grid.Columns[i].Visible = false;
+                for (int i = 8; i < grid.Columns.Count; i++) grid.Columns[i].Visible = false;
             }
             var headers = receiving ? new[] { "Mã phiếu nhập", "Ngày nhập", "Nhà cung cấp", "Nhân viên", "Tổng tiền", "Trạng thái" }
-                : new[] { "Mã đơn hàng", "Khách hàng", "Ngày đặt", "Tổng tiền", "Phương thức thanh toán", "Trạng thái thanh toán", "Trạng thái đơn hàng" };
+                : new[] { "Mã đơn hàng", "Khách hàng", "Ngày đặt", "Tổng tiền", "Phương thức thanh toán", "Trạng thái thanh toán", "Trạng thái đơn hàng", "Trạng thái giao nhận" };
             for (int i = 0; i < headers.Length; i++) grid.Columns[i].HeaderText = headers[i];
             grid.Columns["TongTien"]!.DefaultCellStyle.Format = "#,0.##";
             grid.Columns[receiving ? "NgayNhap" : "NgayDat"]!.DefaultCellStyle.Format = "dd/MM/yyyy HH:mm";
@@ -145,7 +148,7 @@ public sealed class OperationPage : UserControl
         int id = (int)row["MaDH"];
         string title = $"Chi tiết đơn hàng #{id}";
         var area = Screen.FromControl(this).WorkingArea;
-        using var form = new Form { Text = title + " (minh họa)", StartPosition = FormStartPosition.CenterParent,
+        using var form = new Form { Text = title, StartPosition = FormStartPosition.CenterParent,
             AutoScaleMode = AutoScaleMode.Font, AutoScroll = true, ClientSize = new Size(Math.Max(1, Math.Min(1040, area.Width - 100)),
                 Math.Max(1, Math.Min(720, area.Height - 100))) };
         var ui = PreviewUi.Page(form, title);
@@ -160,7 +163,7 @@ public sealed class OperationPage : UserControl
 
         string refund = row["TTHoanTien"].ToString() ?? "";
         var left = Theme.Label($"Khách hàng: {row["HoTen"]}\nNgày đặt: {row["NgayDat"]:dd/MM/yyyy HH:mm}\nTổng tiền: {row["TongTien"]:#,0.##} đ\nPhương thức thanh toán: {row["PTTT"]}");
-        var right = Theme.Label($"Trạng thái thanh toán: {row["TTThanhToan"]}\nTrạng thái đơn hàng: {row["TTDon"]}\nLý do hủy: {row["LyDoHuy"]}\nTrạng thái hoàn tiền: {(refund == "" ? "Chưa có yêu cầu" : refund)}");
+        var right = Theme.Label($"Trạng thái thanh toán: {row["TTThanhToan"]}\nTrạng thái đơn hàng: {row["TTDon"]}\nTrạng thái giao nhận: {row["TTGiao"]}\nLý do hủy: {row["LyDoHuy"]}\nTrạng thái hoàn tiền: {(refund == "" ? "Chưa có yêu cầu" : refund)}");
         left.Margin = right.Margin = new Padding(0, 8, 12, 12);
         ui.Controls.Add(left, 0, 1); ui.Controls.Add(right, 1, 1);
         void FitInfo() => left.MaximumSize = right.MaximumSize =
@@ -187,27 +190,30 @@ public sealed class OperationPage : UserControl
 
         var bar = PreviewUi.Bar();
         void ActionButton(string caption, Action action, bool primary = false) => bar.Controls.Add(PreviewUi.Button(caption, primary, action));
-        void Done(string message) { MessageBox.Show(form, message, "Minh họa"); form.DialogResult = DialogResult.OK; }
+        void Done(string message) { MessageBox.Show(form, message, "Kết quả"); form.DialogResult = DialogResult.OK; }
         void EditOrder(string dialogTitle, string caption, string message, Action confirm, params (string, Control)[] fields) {
             var all = new[] { ("Mã đơn hàng", (Control)PreviewUi.Value(id.ToString())) }.Concat(fields).ToArray();
-            if (PreviewUi.Editor(form, dialogTitle, all, caption, confirm)) Done(message);
+            if (PreviewUi.Editor(form, dialogTitle, all, caption, confirm, sample: false)) Done(message);
         }
         ActionButton("Xử lý đơn hàng", () => {
-            if (MessageBox.Show(form, "Xác nhận xử lý đơn hàng?", "Xác nhận xử lý", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
-            row["TTDon"] = "Đã xử lý"; Done("Đã xử lý đơn hàng.");
+            if (MessageBox.Show(form, "Xác nhận xử lý đơn hàng và xuất kho FIFO?", "Xác nhận xử lý", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            try {
+                OperationsService.ProcessExistingOrder(account, id);
+                Done("Đã xử lý đơn hàng và xuất kho FIFO vào SQL Server.");
+            } catch (Exception ex) { FormsUi.Error(ex); }
         }, true);
         ActionButton("Hủy đơn hàng", () => {
             var reason = FormsUi.Field(row["LyDoHuy"].ToString() ?? "");
             reason.Multiline = true; reason.MinimumSize = new Size(260, 75);
-            EditOrder("Hủy đơn hàng", "Xác nhận hủy", "Hủy đơn hàng thành công.",
-                () => { row["TTDon"] = "Đã hủy"; row["LyDoHuy"] = reason.Text; }, ("Lý do hủy", reason));
+            EditOrder("Hủy đơn hàng", "Xác nhận hủy", "Đã hủy đơn và hoàn tồn kho (nếu đã phân bổ) vào SQL Server.",
+                () => OperationsService.CancelExistingOrder(account, id, reason.Text), ("Lý do hủy", reason));
         });
         ActionButton("Hoàn tiền", () => {
             var method = PreviewUi.Combo("Tiền mặt", "Chuyển khoản");
             if (method.Items.Contains(row["PTTT"].ToString())) method.SelectedItem = row["PTTT"].ToString();
-            EditOrder("Hoàn tiền", "Xác nhận hoàn tiền", "Đã ghi nhận yêu cầu: Chờ hoàn tiền.",
-                () => { row["TTDon"] = "Chờ hoàn tiền"; row["TTHoanTien"] = "Chờ hoàn tiền"; row["PTNhanTien"] = method.Text; },
-                ("Số tiền cần hoàn", PreviewUi.Value($"{row["TongTien"]:#,0.##} đ")), ("Phương thức nhận tiền", method));
+            EditOrder("Yêu cầu hoàn tiền", "Gửi yêu cầu", "Đã lưu yêu cầu hoàn tiền ở trạng thái Chờ duyệt trong SQL Server.",
+                () => OperationsService.RequestRefund(account, id, method.Text),
+                ("Số tiền yêu cầu", PreviewUi.Value($"{row["TongTien"]:#,0.##} đ")), ("Phương thức nhận tiền", method));
         });
         ActionButton("Đóng", form.Close); AddWide(bar, 3);
         if (form.ShowDialog(FindForm()) == DialogResult.OK) Reload();
