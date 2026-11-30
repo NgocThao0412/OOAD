@@ -118,13 +118,80 @@ public sealed class UsersPage:UserControl
     }
     private void Toggle()
     {
-        if(grid.CurrentRow?.DataBoundItem is not DataRowView row)return;
+        if(grid.CurrentRow?.DataBoundItem is not DataRowView row)
+        {
+            MessageBox.Show("Chọn một tài khoản trước.");
+            return;
+        }
         int id=Convert.ToInt32(row["MaTK"]);
         if(id==account.Id){MessageBox.Show("Không thể tự khóa tài khoản đang đăng nhập.");return;}
         try
         {
-            if(account.Role!="Admin")throw new UnauthorizedAccessException();
-            Db.Run("UPDATE TaiKhoan SET TT=CASE WHEN TT=N'Hoạt động' THEN N'Đã khóa' ELSE N'Hoạt động' END WHERE MaTK=@id",Db.P("@id",id));Reload();
+            if(account.Role!="Admin")throw new UnauthorizedAccessException("Chỉ Admin có quyền khóa hoặc mở khóa tài khoản.");
+            string currentStatus=Convert.ToString(Db.Scalar("SELECT TT FROM TaiKhoan WHERE MaTK=@id",Db.P("@id",id)))??"";
+            if(currentStatus is not ("Hoạt động" or "Đã khóa"))
+                throw new InvalidOperationException("Tài khoản không tồn tại hoặc có trạng thái không hợp lệ.");
+
+            string nextStatus=currentStatus=="Hoạt động"?"Đã khóa":"Hoạt động";
+            string action=nextStatus=="Đã khóa"?"khóa":"mở khóa";
+            using var dialog=new Form();
+            var ui=FormsUi.EditorLayout(dialog,$"Xác nhận {action} tài khoản",1);
+            dialog.Size=new Size(590,270);
+            dialog.MinimumSize=new Size(520,260);
+
+            var reason=FormsUi.Field("",255);
+            reason.Multiline=true;
+            reason.ScrollBars=ScrollBars.Vertical;
+            FormsUi.AddField(ui,1,"Lý do *",reason);
+            ui.RowStyles[1].Height=80;
+
+            var buttons=new FlowLayoutPanel
+            {
+                Dock=DockStyle.Fill,
+                FlowDirection=FlowDirection.RightToLeft,
+                WrapContents=false,
+                Margin=Padding.Empty
+            };
+            var confirm=Theme.Button($"Xác nhận {action}",true);
+            confirm.Width=170;
+            var cancel=Theme.Button("Hủy");
+            cancel.Width=100;
+            cancel.DialogResult=DialogResult.Cancel;
+            buttons.Controls.Add(confirm);
+            buttons.Controls.Add(cancel);
+            ui.RowStyles.Add(new RowStyle(SizeType.Absolute,50));
+            ui.Controls.Add(buttons,1,2);
+            dialog.AcceptButton=confirm;
+            dialog.CancelButton=cancel;
+
+            confirm.Click+=(_,_) =>
+            {
+                string reasonText=reason.Text.Trim();
+                if(reasonText.Length==0)
+                {
+                    FormsUi.Error(new ArgumentException("Vui lòng nhập lý do khóa/mở khóa."));
+                    reason.Focus();
+                    return;
+                }
+
+                try
+                {
+                    if(account.Role!="Admin")throw new UnauthorizedAccessException("Chỉ Admin có quyền khóa hoặc mở khóa tài khoản.");
+                    int updated=Db.Run(
+                        "UPDATE TaiKhoan SET TT=@next WHERE MaTK=@id AND TT=@current",
+                        Db.P("@next",nextStatus),Db.P("@id",id),Db.P("@current",currentStatus));
+                    if(updated!=1)
+                        throw new InvalidOperationException("Trạng thái tài khoản đã thay đổi. Hãy làm mới danh sách rồi thử lại.");
+
+                    MessageBox.Show(dialog,$"Đã {action} tài khoản thành công.",
+                        "Thành công",MessageBoxButtons.OK,MessageBoxIcon.Information);
+                    dialog.DialogResult=DialogResult.OK;
+                    dialog.Close();
+                }
+                catch(Exception ex){FormsUi.Error(ex);}
+            };
+
+            if(dialog.ShowDialog(FindForm())==DialogResult.OK)Reload();
         }
         catch(Exception ex){FormsUi.Error(ex);}
     }
