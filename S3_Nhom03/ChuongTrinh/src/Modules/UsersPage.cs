@@ -27,7 +27,7 @@ public sealed class UsersPage:UserControl
     }
     private void Reload()
     {
-        try{grid.DataSource=Db.Table("SELECT t.MaTK,t.TenTK,t.VaiTro,t.TT,t.NgayTao,n.HoTen,n.MaNV FROM TaiKhoan t JOIN NhanVien n ON t.MaNV=n.MaNV ORDER BY t.MaTK DESC");}
+        try{grid.DataSource=Db.Table("SELECT t.MaTK,t.TenTK,t.VaiTro,t.TT,t.NgayTao,n.HoTen,n.MaNV FROM TaiKhoan t JOIN NhanVien n ON t.MaNV=n.MaNV ORDER BY t.MaTK ASC");}
         catch(Exception ex){FormsUi.Error(ex);}
     }
     private void OpenDetails()

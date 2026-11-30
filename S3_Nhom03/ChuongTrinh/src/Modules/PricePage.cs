@@ -35,7 +35,7 @@ public sealed class PricePage : UserControl
              AND (lo.NgayHetHan IS NULL OR lo.NgayHetHan>=GETDATE()) ORDER BY lo.NgayNhap,lo.MaLo) AS GiaVonFIFO,
             (SELECT TOP 1 cg.TyLeLN FROM CauHinhGiaBan cg WHERE cg.MaSP=sp.MaSP
              ORDER BY cg.NgayAD DESC,cg.MaCH DESC) AS TyLeMoiNhat
-            FROM SanPham sp ORDER BY sp.MaSP DESC");
+            FROM SanPham sp ORDER BY sp.MaSP ASC");
         t.PrimaryKey = new[] { t.Columns["MaSP"]! };
         foreach (string name in new[] { "GiaBanHienTai", "TyLeMoiNhat" }) t.Columns[name]!.ReadOnly = false;
         return t;

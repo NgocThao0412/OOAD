@@ -28,7 +28,7 @@ public static class CatalogService
         WHERE (sp.TenSP LIKE @s OR dm.TenDM LIKE @s OR sp.MaSP=TRY_CONVERT(INT,@code))
           AND (@minPrice IS NULL OR sp.GiaBan>=@minPrice)
           AND (@maxPrice IS NULL OR sp.GiaBan<=@maxPrice)
-        ORDER BY sp.MaSP DESC",
+        ORDER BY sp.MaSP ASC",
         Db.P("@s", "%" + search.Trim() + "%"), Db.P("@code", search.Trim()),
         Db.P("@minPrice", minPrice), Db.P("@maxPrice", maxPrice));
 
