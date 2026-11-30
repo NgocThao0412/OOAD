@@ -18,15 +18,19 @@ public static class CatalogService
           ORDER BY TenDM",
          Db.P("@id", currentId)
      );
-    public static DataTable Products(string search = "") => Db.Table(@"
+    public static DataTable Products(string search = "", decimal? minPrice = null, decimal? maxPrice = null) => Db.Table(@"
         SELECT sp.MaSP AS [Mã SP],sp.TenSP AS [Tên sản phẩm],sp.MaDM AS [Mã DM],dm.TenDM AS [Danh mục],
           sp.GiaBan AS [Giá bán],sp.TrongLuong AS [Trọng lượng (g)],sp.HSD AS [HSD (ngày)],
           sp.NguongTon AS [Ngưỡng tồn],COALESCE(stock.Total,0) AS [Tồn hiện tại],sp.TT AS [Trạng thái],
           sp.ThanhPhan AS [Thành phần],sp.MoTa AS [Mô tả],sp.HinhAnh AS [Hình ảnh]
         FROM SanPham sp JOIN DanhMuc dm ON dm.MaDM=sp.MaDM
         OUTER APPLY (SELECT SUM(SLCon) AS Total FROM LoHang WHERE MaSP=sp.MaSP) stock
-        WHERE sp.TenSP LIKE @s OR dm.TenDM LIKE @s
-        ORDER BY sp.MaSP DESC", Db.P("@s", "%" + search.Trim() + "%"));
+        WHERE (sp.TenSP LIKE @s OR dm.TenDM LIKE @s OR sp.MaSP=TRY_CONVERT(INT,@code))
+          AND (@minPrice IS NULL OR sp.GiaBan>=@minPrice)
+          AND (@maxPrice IS NULL OR sp.GiaBan<=@maxPrice)
+        ORDER BY sp.MaSP DESC",
+        Db.P("@s", "%" + search.Trim() + "%"), Db.P("@code", search.Trim()),
+        Db.P("@minPrice", minPrice), Db.P("@maxPrice", maxPrice));
 
 
     public sealed record ProductInfo(
