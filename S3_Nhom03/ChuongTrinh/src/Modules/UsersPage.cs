@@ -298,36 +298,33 @@ public sealed class UsersPage:UserControl
     }
     private void CreateUser()
     {
-        using var form=new Form();var ui=FormsUi.EditorLayout(form,"Tạo tài khoản nhân viên",5);
+        using var form=new Form();var ui=FormsUi.EditorLayout(form,"Tạo tài khoản nhân viên",7);
         var fullname=FormsUi.Field("",100);var username=FormsUi.Field("",60);
         var pw=FormsUi.Field();pw.UseSystemPasswordChar=true;
-        var role=FormsUi.Combo();role.Items.AddRange(new[]{"Admin","Quản lý","Nhân viên"});role.SelectedIndex=2;
-        var email=FormsUi.Field("",120);
-        FormsUi.AddField(ui,1,"Họ tên *",fullname);
+        var role=FormsUi.Combo();role.Items.AddRange(new[]{"Admin","Nhân viên"});role.SelectedIndex=1;
+        var phone=FormsUi.Field("",15);var email=FormsUi.Field("",120);
+        var employeeCode=Theme.Label("Hệ thống tự tạo khi lưu");
+        employeeCode.Dock=DockStyle.Fill;
+        FormsUi.AddField(ui,1,"Mã nhân viên",employeeCode);
         FormsUi.AddField(ui,2,"Tên đăng nhập *",username);
         FormsUi.AddField(ui,3,"Mật khẩu *",pw);
-        FormsUi.AddField(ui,4,"Vai trò",role);
-        FormsUi.AddField(ui,5,"Email",email);
-        FormsUi.SaveButton(ui,6,()=>
+        FormsUi.AddField(ui,4,"Họ tên *",fullname);
+        FormsUi.AddField(ui,5,"Số điện thoại",phone);
+        FormsUi.AddField(ui,6,"Email",email);
+        FormsUi.AddField(ui,7,"Vai trò",role);
+        var save=FormsUi.SaveButton(ui,8,()=>
         {
             try
             {
-                if(account.Role!="Admin")throw new UnauthorizedAccessException("Chỉ Admin có quyền tạo tài khoản.");
-                if(string.IsNullOrWhiteSpace(fullname.Text) || string.IsNullOrWhiteSpace(username.Text) || pw.Text.Length<8)
-                    throw new ArgumentException("Họ tên, tên đăng nhập bắt buộc; mật khẩu tối thiểu 8 ký tự.");
-                Db.Transaction<object?>((conn,tx)=>
-                {
-                    int employeeId=Convert.ToInt32(Db.CommandScalar(conn,tx,
-                        "INSERT INTO NhanVien(HoTen,Email) OUTPUT INSERTED.MaNV VALUES(@name,@email)",
-                        Db.P("@name",fullname.Text.Trim()),Db.P("@email",email.Text.Trim())));
-                    Db.CommandRun(conn,tx,"INSERT INTO TaiKhoan(TenTK,MatKhau,VaiTro,MaNV) VALUES(@user,@hash,@role,@id)",
-                        Db.P("@user",username.Text.Trim()),Db.P("@hash",AuthService.Hash(pw.Text)),
-                        Db.P("@role",role.Text),Db.P("@id",employeeId));return null;
-                });
+                int employeeId=AuthService.CreateEmployeeAccount(
+                    account,fullname.Text,username.Text,pw.Text,role.Text,phone.Text,email.Text);
+                MessageBox.Show(form,$"Tạo tài khoản thành công.\r\nMã nhân viên: {employeeId}",
+                    "Thành công",MessageBoxButtons.OK,MessageBoxIcon.Information);
                 form.DialogResult=DialogResult.OK;form.Close();
             }
             catch(Exception ex){FormsUi.Error(ex);}
         });
+        form.AcceptButton=save;
         if(form.ShowDialog(FindForm())==DialogResult.OK)
         {
             find.Clear();

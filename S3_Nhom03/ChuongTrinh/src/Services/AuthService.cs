@@ -111,18 +111,7 @@ public static class AuthService
         Db.Transaction<object?>((conn,tx)=>
         {
             EnsureActiveAccount(conn,tx,account);
-            if(phone is not null && Convert.ToInt32(Db.CommandScalar(conn,tx,
-                @"SELECT COUNT(*) FROM NhanVien n WITH (UPDLOCK,HOLDLOCK)
-                  JOIN TaiKhoan t ON t.MaNV=n.MaNV
-                  WHERE n.MaNV<>@employeeId AND n.SDT=@phone",
-                Db.P("@employeeId",account.EmployeeId),Db.P("@phone",phone)))>0)
-                throw new InvalidOperationException("Số điện thoại đã được tài khoản khác sử dụng. Vui lòng nhập lại.");
-            if(email is not null && Convert.ToInt32(Db.CommandScalar(conn,tx,
-                @"SELECT COUNT(*) FROM NhanVien n WITH (UPDLOCK,HOLDLOCK)
-                  JOIN TaiKhoan t ON t.MaNV=n.MaNV
-                  WHERE n.MaNV<>@employeeId AND n.Email=@email",
-                Db.P("@employeeId",account.EmployeeId),Db.P("@email",email)))>0)
-                throw new InvalidOperationException("Email đã được tài khoản khác sử dụng. Vui lòng nhập lại.");
+            EnsureUniqueContactInfo(conn,tx,phone,email,employeeId:account.EmployeeId);
 
             int updated=Db.CommandRun(conn,tx,
                 @"UPDATE NhanVien SET HoTen=@name,SDT=@phone,Email=@email,DiaChi=@address
@@ -134,6 +123,33 @@ public static class AuthService
             if(updated!=1)throw new InvalidOperationException("Tài khoản không còn hoạt động. Vui lòng đăng nhập lại.");
             return null;
         });
+    }
+    public static void EnsureUniqueContactInfo(
+        SqlConnection conn,SqlTransaction tx,string? phone,string? email,int? customerId=null,int? employeeId=null)
+    {
+        if(phone is not null &&
+            (Convert.ToInt32(Db.CommandScalar(conn,tx,
+                @"SELECT COUNT(*) FROM KhachHang WITH (UPDLOCK,HOLDLOCK)
+                  WHERE (@customerId IS NULL OR MaKH<>@customerId) AND LTRIM(RTRIM(SDT))=@phone",
+                Db.P("@customerId",customerId),Db.P("@phone",phone)))>0 ||
+             Convert.ToInt32(Db.CommandScalar(conn,tx,
+                @"SELECT COUNT(*) FROM NhanVien WITH (UPDLOCK,HOLDLOCK)
+                  WHERE (@employeeId IS NULL OR MaNV<>@employeeId) AND LTRIM(RTRIM(SDT))=@phone",
+                Db.P("@employeeId",employeeId),Db.P("@phone",phone)))>0))
+            throw new InvalidOperationException("Số điện thoại đã được khách hàng hoặc nhân viên khác sử dụng.");
+
+        if(email is not null &&
+            (Convert.ToInt32(Db.CommandScalar(conn,tx,
+                @"SELECT COUNT(*) FROM KhachHang WITH (UPDLOCK,HOLDLOCK)
+                  WHERE (@customerId IS NULL OR MaKH<>@customerId)
+                    AND LOWER(LTRIM(RTRIM(Email)))=LOWER(@email)",
+                Db.P("@customerId",customerId),Db.P("@email",email)))>0 ||
+             Convert.ToInt32(Db.CommandScalar(conn,tx,
+                @"SELECT COUNT(*) FROM NhanVien WITH (UPDLOCK,HOLDLOCK)
+                  WHERE (@employeeId IS NULL OR MaNV<>@employeeId)
+                    AND LOWER(LTRIM(RTRIM(Email)))=LOWER(@email)",
+                Db.P("@employeeId",employeeId),Db.P("@email",email)))>0))
+            throw new InvalidOperationException("Email đã được khách hàng hoặc nhân viên khác sử dụng.");
     }
     public static void ChangePassword(Account account,string currentPassword,string newPassword,string confirmation)
     {
@@ -163,6 +179,59 @@ public static class AuthService
             return null;
         });
     }
+    public static int CreateEmployeeAccount(
+        Account actor,string fullName,string username,string password,string role,string? phone,string? email)
+    {
+        if(actor.Role!="Admin")
+            throw new UnauthorizedAccessException("Chỉ Admin có quyền tạo tài khoản.");
+
+        fullName=fullName.Trim();
+        username=username.Trim();
+        phone=OptionalValue(phone);
+        email=OptionalValue(email);
+
+        if(fullName.Length==0 || fullName.Length>100)
+            throw new ArgumentException("Họ tên là bắt buộc và không được vượt quá 100 ký tự.");
+        if(username.Length==0 || username.Length>60)
+            throw new ArgumentException("Tên đăng nhập là bắt buộc và không được vượt quá 60 ký tự.");
+        if(password.Length<8)
+            throw new ArgumentException("Mật khẩu phải có ít nhất 8 ký tự.");
+        if(role is not ("Admin" or "Nhân viên"))
+            throw new ArgumentException("Vai trò không hợp lệ.");
+        if(phone is not null && (phone.Length>15 || !System.Text.RegularExpressions.Regex.IsMatch(phone,@"^\+?[0-9]{9,15}$")))
+            throw new ArgumentException("Số điện thoại phải gồm 9-15 chữ số, có thể bắt đầu bằng dấu +.");
+        if(email is not null)
+        {
+            if(email.Length>120)throw new ArgumentException("Email không được vượt quá 120 ký tự.");
+            try
+            {
+                if(!string.Equals(new MailAddress(email).Address,email,StringComparison.OrdinalIgnoreCase))
+                    throw new ArgumentException("Email không hợp lệ.");
+            }
+            catch(FormatException)
+            {
+                throw new ArgumentException("Email không hợp lệ.");
+            }
+        }
+
+        return Db.Transaction((conn,tx)=>
+        {
+            if(Convert.ToInt32(Db.CommandScalar(conn,tx,
+                "SELECT COUNT(*) FROM TaiKhoan WITH (UPDLOCK,HOLDLOCK) WHERE TenTK=@username",
+                Db.P("@username",username)))>0)
+                throw new InvalidOperationException("Tên đăng nhập đã tồn tại. Vui lòng nhập tên khác.");
+            EnsureUniqueContactInfo(conn,tx,phone,email);
+
+            int employeeId=Convert.ToInt32(Db.CommandScalar(conn,tx,
+                "INSERT INTO NhanVien(HoTen,SDT,Email) OUTPUT INSERTED.MaNV VALUES(@name,@phone,@email)",
+                Db.P("@name",fullName),Db.P("@phone",phone),Db.P("@email",email)));
+            Db.CommandRun(conn,tx,
+                "INSERT INTO TaiKhoan(TenTK,MatKhau,VaiTro,TT,MaNV) VALUES(@user,@hash,@role,N'Hoạt động',@id)",
+                Db.P("@user",username),Db.P("@hash",Hash(password)),
+                Db.P("@role",role),Db.P("@id",employeeId));
+            return employeeId;
+        });
+    }
     private static void EnsureActiveAccount(SqlConnection conn,SqlTransaction tx,Account account)
     {
         if(Convert.ToInt32(Db.CommandScalar(conn,tx,
@@ -176,4 +245,5 @@ public static class AuthService
         return string.IsNullOrWhiteSpace(text)?null:text.Trim();
     }
     public static bool CanManageCatalog(Account user) => user.Role is "Admin" or "Quản lý";
+    public static bool CanManageCustomers(Account user) => user.Role is "Admin" or "Quản lý" or "Nhân viên";
 }

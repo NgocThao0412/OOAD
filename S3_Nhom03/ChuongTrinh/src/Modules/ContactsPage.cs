@@ -38,14 +38,23 @@ public sealed class ContactsPage:UserControl
         }
         var create=Theme.Button("+ Thêm",true);bar.Controls.Add(create);
         var update=Theme.Button("Sửa");bar.Controls.Add(update);
-        var delete=Theme.Button("Xóa");bar.Controls.Add(delete);
+        Button? delete=null;
+        if(!customers)
+        {
+            delete=Theme.Button("Xóa");
+            bar.Controls.Add(delete);
+        }
         layout.Controls.Add(bar,0,1);layout.Controls.Add(grid,0,2);
-        bool allowed=AuthService.CanManageCatalog(current);create.Enabled=update.Enabled=delete.Enabled=allowed;
+        create.Enabled=update.Enabled=CanManageCurrentRecords();
+        if(delete is not null)delete.Enabled=CanManageCurrentRecords();
         create.Click+=(_,_)=>Edit(null);
         update.Click+=(_,_)=>{if(grid.CurrentRow?.DataBoundItem is DataRowView row)Edit(row);};
-        delete.Click+=(_,_)=>Delete();
+        if(delete is not null)delete.Click+=(_,_)=>Delete();
         Reload();
     }
+    private bool CanManageCurrentRecords()=>
+        customers?AuthService.CanManageCustomers(current):AuthService.CanManageCatalog(current);
+
     private void Reload(bool notifyWhenNoResults=false)
     {
         try
@@ -99,8 +108,8 @@ public sealed class ContactsPage:UserControl
             {
                 Text="Thông tin và lịch sử mua hàng",
                 StartPosition=FormStartPosition.CenterParent,
-                ClientSize=new Size(1000,680),
-                MinimumSize=new Size(800,540),
+                ClientSize=new Size(1000,760),
+                MinimumSize=new Size(800,620),
                 BackColor=Theme.Background
             };
             var layout=new TableLayoutPanel
@@ -108,11 +117,14 @@ public sealed class ContactsPage:UserControl
                 Dock=DockStyle.Fill,
                 Padding=new Padding(16),
                 ColumnCount=1,
-                RowCount=4
+                RowCount=7
             };
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute,48));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,130));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,120));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,30));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent,48));
+            layout.RowStyles.Add(new RowStyle(SizeType.Absolute,30));
+            layout.RowStyles.Add(new RowStyle(SizeType.Percent,52));
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute,48));
             dialog.Controls.Add(layout);
             layout.Controls.Add(FormsUi.Title("Thông tin khách hàng và lịch sử mua hàng"),0,0);
@@ -129,12 +141,18 @@ public sealed class ContactsPage:UserControl
             info.Padding=new Padding(8);
             layout.Controls.Add(info,0,1);
 
+            layout.Controls.Add(Theme.Label("Danh sách đơn hàng",11,true,Theme.AccentDark),0,2);
+            layout.Controls.Add(Theme.Label("Sản phẩm trong đơn hàng",11,true,Theme.AccentDark),0,4);
             if(orders.Rows.Count==0)
             {
                 var empty=Theme.Label("Khách hàng chưa có lịch sử mua hàng.");
                 empty.Dock=DockStyle.Fill;
                 empty.TextAlign=ContentAlignment.MiddleCenter;
-                layout.Controls.Add(empty,0,2);
+                layout.Controls.Add(empty,0,3);
+                var noItems=Theme.Label("Chưa có đơn hàng để xem sản phẩm.");
+                noItems.Dock=DockStyle.Fill;
+                noItems.TextAlign=ContentAlignment.MiddleCenter;
+                layout.Controls.Add(noItems,0,5);
             }
             else
             {
@@ -144,13 +162,44 @@ public sealed class ContactsPage:UserControl
                     historyGrid.Columns["Ngày đặt"]!.DefaultCellStyle.Format="dd/MM/yyyy HH:mm";
                 if(historyGrid.Columns.Contains("Tổng tiền"))
                     historyGrid.Columns["Tổng tiền"]!.DefaultCellStyle.Format="N0";
-                layout.Controls.Add(historyGrid,0,2);
+                layout.Controls.Add(historyGrid,0,3);
+
+                var itemsGrid=Theme.Grid();
+                layout.Controls.Add(itemsGrid,0,5);
+                historyGrid.SelectionChanged+=(_,_)=>LoadSelectedOrderItems();
+                LoadSelectedOrderItems();
+
+                void LoadSelectedOrderItems()
+                {
+                    if(historyGrid.CurrentRow?.DataBoundItem is not DataRowView selectedOrder)
+                    {
+                        itemsGrid.DataSource=null;
+                        return;
+                    }
+
+                    try
+                    {
+                        int orderId=Convert.ToInt32(selectedOrder["Mã đơn hàng"]);
+                        var items=Db.Table(@"SELECT s.TenSP AS [Sản phẩm],ct.SL AS [Số lượng],
+                                ct.DonGia AS [Đơn giá],ct.ThanhTien AS [Thành tiền]
+                            FROM ChiTietDonHang ct
+                            JOIN SanPham s ON s.MaSP=ct.MaSP
+                            WHERE ct.MaDH=@id
+                            ORDER BY ct.MaCTDH ASC",Db.P("@id",orderId));
+                        itemsGrid.DataSource=items;
+                        if(itemsGrid.Columns.Contains("Đơn giá"))
+                            itemsGrid.Columns["Đơn giá"]!.DefaultCellStyle.Format="N0";
+                        if(itemsGrid.Columns.Contains("Thành tiền"))
+                            itemsGrid.Columns["Thành tiền"]!.DefaultCellStyle.Format="N0";
+                    }
+                    catch(Exception ex){FormsUi.Error(ex);}
+                }
             }
 
             var close=Theme.Button("Đóng");
             close.Anchor=AnchorStyles.Right;
             close.Click+=(_,_)=>dialog.Close();
-            layout.Controls.Add(close,0,3);
+            layout.Controls.Add(close,0,6);
             dialog.CancelButton=close;
             dialog.ShowDialog(FindForm());
         }
@@ -160,39 +209,57 @@ public sealed class ContactsPage:UserControl
     {
         int? id=row is null?null:Convert.ToInt32(row[pk]);
         using var form=new Form();
-        var ui=FormsUi.EditorLayout(form,id is null?"Thêm đối tác":"Sửa đối tác",4);
+        string entity=customers?"khách hàng":"nhà cung cấp";
+        string action=id is null?"Thêm":"Sửa";
+        var ui=FormsUi.EditorLayout(form,$"{action} {entity}",4);
         var name=FormsUi.Field(row is null?"":Convert.ToString(row[nameField])??"",table=="NhaCungCap"?150:100);
         var phone=FormsUi.Field(row is null?"":Convert.ToString(row["SDT"])??"",15);
         var email=FormsUi.Field(row is null?"":Convert.ToString(row["Email"])??"",120);
         var address=FormsUi.Field(row is null?"":Convert.ToString(row["DiaChi"])??"",255);
-        FormsUi.AddField(ui,1,"Họ tên / tên NCC *",name);
+        FormsUi.AddField(ui,1,customers?"Họ tên *":"Tên NCC *",name);
         FormsUi.AddField(ui,2,"Số điện thoại",phone);
         FormsUi.AddField(ui,3,"Email",email);
         FormsUi.AddField(ui,4,"Địa chỉ",address);
-        FormsUi.SaveButton(ui,5,()=>
+        var save=FormsUi.SaveButton(ui,5,()=>
         {
             try
             {
-                if(!AuthService.CanManageCatalog(current))throw new UnauthorizedAccessException("Không có quyền chỉnh sửa.");
+                if(!CanManageCurrentRecords())throw new UnauthorizedAccessException("Không có quyền chỉnh sửa.");
                 if(string.IsNullOrWhiteSpace(name.Text))throw new ArgumentException("Tên không được để trống.");
                 if(phone.Text.Length>15 || email.Text.Length>120 || address.Text.Length>255)throw new ArgumentException("Dữ liệu vượt độ dài cho phép.");
-                var args=new[]{Db.P("@name",name.Text.Trim()),Db.P("@phone",Null(phone.Text)),Db.P("@email",Null(email.Text)),Db.P("@address",Null(address.Text)),Db.P("@id",id)};
+                string? phoneValue=string.IsNullOrWhiteSpace(phone.Text)?null:phone.Text.Trim();
+                string? emailValue=string.IsNullOrWhiteSpace(email.Text)?null:email.Text.Trim();
+                var args=new[]{Db.P("@name",name.Text.Trim()),Db.P("@phone",phoneValue),Db.P("@email",emailValue),Db.P("@address",Null(address.Text)),Db.P("@id",id)};
                 string sql=id is null?$"INSERT INTO {table}({nameField},SDT,Email,DiaChi) VALUES(@name,@phone,@email,@address)":
                     $"UPDATE {table} SET {nameField}=@name,SDT=@phone,Email=@email,DiaChi=@address WHERE {pk}=@id";
-                Db.Run(sql,args);form.DialogResult=DialogResult.OK;form.Close();
+                if(customers)
+                {
+                    Db.Transaction<object?>((conn,tx)=>
+                    {
+                        AuthService.EnsureUniqueContactInfo(conn,tx,phoneValue,emailValue,customerId:id);
+                        Db.CommandRun(conn,tx,sql,args);
+                        return null;
+                    });
+                }
+                else Db.Run(sql,args);
+                form.DialogResult=DialogResult.OK;form.Close();
             }
             catch(Exception ex){FormsUi.Error(ex);}
         });
+        save.Text=id is null?(customers?"Thêm khách hàng":"Thêm nhà cung cấp"):"Lưu thay đổi";
+        form.AcceptButton=save;
         if(form.ShowDialog(FindForm())==DialogResult.OK)Reload();
     }
     private static object? Null(string text)=>string.IsNullOrWhiteSpace(text)?null:text.Trim();
     private void Delete()
     {
         if(grid.CurrentRow?.DataBoundItem is not DataRowView row)return;
-        if(MessageBox.Show("Xóa dữ liệu đối tác? Dữ liệu đã phát sinh giao dịch sẽ không thể xóa.","Xác nhận",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+        string entity=customers?"khách hàng":"nhà cung cấp";
+        if(MessageBox.Show($"Xóa {entity}? Dữ liệu đã phát sinh giao dịch sẽ không thể xóa.",
+            "Xác nhận",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
         try
         {
-            if(!AuthService.CanManageCatalog(current))throw new UnauthorizedAccessException("Không có quyền xóa.");
+            if(!CanManageCurrentRecords())throw new UnauthorizedAccessException("Không có quyền xóa.");
             Db.Run($"DELETE FROM {table} WHERE {pk}=@id",Db.P("@id",row[pk]));Reload();
         }
         catch(Exception ex){FormsUi.Error(ex);}
