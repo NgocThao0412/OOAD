@@ -104,3 +104,60 @@ GO
 
 INSERT INTO dbo.NhanVien (HoTen) VALUES (N'Lê Thị Ngọc Thảo');
 INSERT INTO dbo.TaiKhoan (TenTK, MatKhau, VaiTro, TT, MaNV) VALUES (N'admin', N'PBKDF2$210000$FINm0z5qfqlAvtk7iqpS0Q==$FClX7ULwzyMIfV7erLL5qKP0xtBg+rxMpkdETJr0xFw=', N'Admin', N'Hoạt động', 1);
+
+GO
+-- DU LIEU MAU QUAN LY DON HANG
+
+INSERT INTO KhachHang (HoTen, SDT, DiaChi)
+VALUES
+(N'Nguyễn Minh Anh', '0901234567', N'Quận 1, TP.HCM'),
+(N'Trần Gia Hân', '0902345678', N'Quận 3, TP.HCM'),
+(N'Lê Hoàng Nam', '0903456789', N'Quận 5, TP.HCM');
+
+INSERT INTO DanhMuc (TenDM)
+VALUES (N'Bánh ngọt');
+
+DECLARE @MaDM INT = SCOPE_IDENTITY();
+
+INSERT INTO SanPham (TenSP, MaDM, GiaBan)
+VALUES
+(N'Bánh Socola', @MaDM, 110000),
+(N'Bánh Mousse', @MaDM, 85000),
+(N'Bánh Tiramisu', @MaDM, 120000);
+
+DECLARE @NV INT = (
+    SELECT MaNV FROM TaiKhoan WHERE TenTK = N'admin'
+);
+
+DECLARE @KH1 INT = (
+    SELECT MAX(MaKH) FROM KhachHang WHERE HoTen = N'Nguyễn Minh Anh'
+);
+DECLARE @KH2 INT = (
+    SELECT MAX(MaKH) FROM KhachHang WHERE HoTen = N'Trần Gia Hân'
+);
+DECLARE @KH3 INT = (
+    SELECT MAX(MaKH) FROM KhachHang WHERE HoTen = N'Lê Hoàng Nam'
+);
+
+INSERT INTO DonHang (MaKH, MaNV, TongTien, PTTT, TTThanhToan, TTDon)
+VALUES (@KH1, @NV, 220000, N'Tiền mặt', N'Đã thanh toán', N'Mới');
+
+INSERT INTO ChiTietDonHang (MaDH, MaSP, SL, DonGia)
+SELECT SCOPE_IDENTITY(), MaSP, 2, 110000
+FROM SanPham WHERE TenSP = N'Bánh Socola' AND MaDM = @MaDM;
+
+INSERT INTO DonHang (MaKH, MaNV, TongTien, PTTT, TTThanhToan, TTDon)
+VALUES (@KH2, @NV, 85000, N'Chuyển khoản', N'Đã thanh toán', N'Đã xử lý');
+
+INSERT INTO ChiTietDonHang (MaDH, MaSP, SL, DonGia)
+SELECT SCOPE_IDENTITY(), MaSP, 1, 85000
+FROM SanPham WHERE TenSP = N'Bánh Mousse' AND MaDM = @MaDM;
+
+INSERT INTO DonHang (MaKH, MaNV, TongTien, PTTT, TTThanhToan, TTDon, LyDoHuy)
+VALUES (@KH3, @NV, 120000, N'Chuyển khoản', N'Đã thanh toán',
+        N'Đã hủy', N'Khách hàng thay đổi nhu cầu');
+
+INSERT INTO ChiTietDonHang (MaDH, MaSP, SL, DonGia)
+SELECT SCOPE_IDENTITY(), MaSP, 1, 120000
+FROM SanPham WHERE TenSP = N'Bánh Tiramisu' AND MaDM = @MaDM;
+GO
