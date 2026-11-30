@@ -183,7 +183,8 @@ public static class CatalogService
         if (name.Length is < 1 or > 150) throw new ArgumentException("Tên sản phẩm phải từ 1 đến 150 ký tự.");
         if (p.Price < 0 || p.Weight is <= 0 || p.ShelfLife is <= 0 || p.LowStock < 0) throw new ArgumentException("Giá bán, trọng lượng, HSD hoặc ngưỡng tồn không hợp lệ.");
         if (p.Image.Length > 255) throw new ArgumentException("Đường dẫn hình ảnh tối đa 255 ký tự.");
-        if (p.Status is not ("Đang bán" or "Ẩn" or "Ngừng bán")) throw new ArgumentException("Trạng thái không hợp lệ.");
+        if (p.Status is not ("Đang bán" or "Ẩn"))
+            throw new ArgumentException("Trạng thái không hợp lệ.");
         if (Convert.ToInt32(Db.Scalar("SELECT COUNT(*) FROM DanhMuc WHERE MaDM=@id AND TT=N'Đang dùng'", Db.P("@id", p.CategoryId))) == 0)
             throw new ArgumentException("Danh mục không tồn tại hoặc đã ngừng dùng.");
         const string values = "TenSP=@n,MaDM=@dm,HinhAnh=@h,ThanhPhan=@tp,MoTa=@m,TrongLuong=@w,GiaBan=@g,HSD=@hs,NguongTon=@nt,TT=@tt";
@@ -213,7 +214,7 @@ public static class CatalogService
             if (references > 0)
             {
                 Db.CommandRun(conn, tx, "UPDATE SanPham SET TT=N'Ẩn' WHERE MaSP=@id", Db.P("@id", id));
-                return "Sản phẩm đã phát sinh dữ liệu nghiệp vụ: chuyển sang trạng thái Ẩn để bảo toàn lịch sử.";
+                return "Sản phẩm đã phát sinh dữ liệu nghiệp vụ: đã được ẩn để bảo toàn lịch sử.";
             }
             Db.CommandRun(conn, tx, "DELETE FROM SanPham WHERE MaSP=@id", Db.P("@id", id));
             return "Đã xóa sản phẩm chưa phát sinh giao dịch.";
