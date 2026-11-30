@@ -5,43 +5,54 @@ namespace OOAD.Bakery.Modules;
 public sealed class UsersPage:UserControl
 {
     private readonly Account account;
+    private readonly bool isAdmin;
     private readonly DataGridView grid=Theme.Grid();
     private readonly TextBox find=Theme.TextInput(300);
     public UsersPage(Account a)
     {
-        account=a;BackColor=Theme.Background;
+        account=a;isAdmin=a.Role=="Admin";BackColor=Theme.Background;
         var layout=new TableLayoutPanel{Dock=DockStyle.Fill,Padding=new Padding(14),RowCount=3};
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute,60));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,52));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute,96));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         Controls.Add(layout);
-        layout.Controls.Add(FormsUi.Title("Quản lý tài khoản nhân viên"),0,0);
-        var bar=new FlowLayoutPanel{Dock=DockStyle.Fill};
+        layout.Controls.Add(FormsUi.Title(isAdmin?"Quản lý tài khoản nhân viên":"Tài khoản cá nhân"),0,0);
+        var bar=new FlowLayoutPanel{Dock=DockStyle.Fill,WrapContents=true};
         find.PlaceholderText="Mã NV, tên đăng nhập, họ tên, SĐT hoặc email";
-        find.Enabled=a.Role=="Admin";
+        find.Enabled=isAdmin;
         bar.Controls.Add(find);
-        var search=Theme.Button("Tìm kiếm");search.Enabled=a.Role=="Admin";
+        var search=Theme.Button("Tìm kiếm");search.Enabled=isAdmin;
         search.Click+=(_,_)=>Reload(notifyWhenNoResults:true);bar.Controls.Add(search);
         find.KeyDown+=(_,e)=>{if(e.KeyCode==Keys.Enter){e.SuppressKeyPress=true;Reload(notifyWhenNoResults:true);}};
-        var add=Theme.Button("+ Tạo tài khoản",true);add.Width=175;add.Enabled=a.Role=="Admin";
+        var add=Theme.Button("+ Tạo tài khoản",true);add.Width=175;add.Enabled=isAdmin;
         add.Click+=(_,_)=>CreateUser();bar.Controls.Add(add);
-        var lockAccount=Theme.Button("Khóa / Mở khóa");lockAccount.Width=165;lockAccount.Enabled=a.Role=="Admin";
+        var lockAccount=Theme.Button("Khóa / Mở khóa");lockAccount.Width=165;lockAccount.Enabled=isAdmin;
         lockAccount.Click+=(_,_)=>Toggle();bar.Controls.Add(lockAccount);
         var details=Theme.Button("Xem chi tiết");
+        details.Enabled=isAdmin;
         details.Click+=(_,_)=>OpenDetails();bar.Controls.Add(details);
         var reload=Theme.Button("Làm mới");reload.Click+=(_,_)=>{find.Clear();Reload();};bar.Controls.Add(reload);
+        var viewProfile=Theme.Button("Thông tin cá nhân");
+        viewProfile.Click+=(_,_)=>OpenProfile();bar.Controls.Add(viewProfile);
+        var editProfile=Theme.Button("Cập nhật hồ sơ",true);
+        editProfile.Click+=(_,_)=>EditProfile();bar.Controls.Add(editProfile);
+        var changePassword=Theme.Button("Đổi mật khẩu");
+        changePassword.Click+=(_,_)=>ChangePassword();bar.Controls.Add(changePassword);
         layout.Controls.Add(bar,0,1);layout.Controls.Add(grid,0,2);Reload();
     }
+    private static string Display(string? value)=>string.IsNullOrWhiteSpace(value)?"Chưa cập nhật":value;
     private void Reload(bool notifyWhenNoResults=false)
     {
         try
         {
-            string term=find.Text.Trim();
+            string term=isAdmin?find.Text.Trim():"";
             var results=Db.Table(@"SELECT t.MaTK,t.TenTK,t.VaiTro,t.TT,t.NgayTao,n.HoTen,n.MaNV
                 FROM TaiKhoan t JOIN NhanVien n ON t.MaNV=n.MaNV
-                WHERE (@term=N'' OR n.MaNV=TRY_CONVERT(INT,@term) OR t.TenTK LIKE @pattern
-                    OR n.HoTen LIKE @pattern OR COALESCE(n.SDT,'') LIKE @pattern OR COALESCE(n.Email,'') LIKE @pattern)
+                WHERE (@isAdmin=0 AND t.MaTK=@accountId)
+                    OR (@isAdmin=1 AND (@term=N'' OR n.MaNV=TRY_CONVERT(INT,@term) OR t.TenTK LIKE @pattern
+                        OR n.HoTen LIKE @pattern OR COALESCE(n.SDT,'') LIKE @pattern OR COALESCE(n.Email,'') LIKE @pattern))
                 ORDER BY n.MaNV ASC",
+                Db.P("@isAdmin",isAdmin),Db.P("@accountId",account.Id),
                 Db.P("@term",term),Db.P("@pattern","%"+term+"%"));
             grid.DataSource=results;
             if(notifyWhenNoResults && results.Rows.Count==0)
@@ -49,6 +60,76 @@ public sealed class UsersPage:UserControl
                     MessageBoxButtons.OK,MessageBoxIcon.Information);
         }
         catch(Exception ex){FormsUi.Error(ex);}
+    }
+    private void OpenProfile()
+    {
+        try
+        {
+            AccountProfile profile=AuthService.GetProfile(account);
+            MessageBox.Show(FindForm(),
+                $"Họ tên: {profile.FullName}\r\nTên đăng nhập: {profile.UserName}\r\nVai trò: {profile.Role}\r\n" +
+                $"Trạng thái: {profile.Status}\r\nNgày tạo: {profile.CreatedAt:dd/MM/yyyy HH:mm}\r\n" +
+                $"Số điện thoại: {Display(profile.Phone)}\r\nEmail: {Display(profile.Email)}\r\nĐịa chỉ: {Display(profile.Address)}",
+                "Thông tin cá nhân",MessageBoxButtons.OK,MessageBoxIcon.Information);
+        }
+        catch(Exception ex){FormsUi.Error(ex);}
+    }
+    private void EditProfile()
+    {
+        try
+        {
+            AccountProfile profile=AuthService.GetProfile(account);
+            using var dialog=new Form();
+            var ui=FormsUi.EditorLayout(dialog,"Sửa thông tin cá nhân",4);
+            var fullName=FormsUi.Field(profile.FullName,100);
+            var phone=FormsUi.Field(profile.Phone??"",15);
+            var email=FormsUi.Field(profile.Email??"",120);
+            var address=FormsUi.Field(profile.Address??"",255);
+            FormsUi.AddField(ui,1,"Họ tên *",fullName);
+            FormsUi.AddField(ui,2,"Số điện thoại",phone);
+            FormsUi.AddField(ui,3,"Email",email);
+            FormsUi.AddField(ui,4,"Địa chỉ",address);
+            var save=FormsUi.SaveButton(ui,5,()=>
+            {
+                try
+                {
+                    AuthService.UpdateProfile(account,fullName.Text,phone.Text,email.Text,address.Text);
+                    MessageBox.Show(dialog,"Thông tin cá nhân đã được cập nhật.","Thành công",
+                        MessageBoxButtons.OK,MessageBoxIcon.Information);
+                    dialog.DialogResult=DialogResult.OK;
+                    dialog.Close();
+                }
+                catch(Exception ex){FormsUi.Error(ex);}
+            });
+            dialog.AcceptButton=save;
+            if(dialog.ShowDialog(FindForm())==DialogResult.OK)Reload();
+        }
+        catch(Exception ex){FormsUi.Error(ex);}
+    }
+    private void ChangePassword()
+    {
+        using var dialog=new Form();
+        var ui=FormsUi.EditorLayout(dialog,"Thay đổi mật khẩu cá nhân",3);
+        var current=FormsUi.Field();current.UseSystemPasswordChar=true;
+        var updated=FormsUi.Field();updated.UseSystemPasswordChar=true;
+        var confirmation=FormsUi.Field();confirmation.UseSystemPasswordChar=true;
+        FormsUi.AddField(ui,1,"Mật khẩu hiện tại *",current);
+        FormsUi.AddField(ui,2,"Mật khẩu mới *",updated);
+        FormsUi.AddField(ui,3,"Xác nhận mật khẩu *",confirmation);
+        var save=FormsUi.SaveButton(ui,4,()=>
+        {
+            try
+            {
+                AuthService.ChangePassword(account,current.Text,updated.Text,confirmation.Text);
+                MessageBox.Show(dialog,"Mật khẩu đã được cập nhật.","Thành công",
+                    MessageBoxButtons.OK,MessageBoxIcon.Information);
+                dialog.DialogResult=DialogResult.OK;
+                dialog.Close();
+            }
+            catch(Exception ex){FormsUi.Error(ex);}
+        });
+        dialog.AcceptButton=save;
+        dialog.ShowDialog(FindForm());
     }
     private void OpenDetails()
     {
