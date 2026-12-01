@@ -318,8 +318,17 @@ public sealed class OperationPage : UserControl
             table.Columns.Add("HSD sớm nhất");
             foreach(var line in receipt.Lines)table.Rows.Add(line.ProductId,line.Name,line.Quantity,line.Cost,line.Quantity*line.Cost,
                 line.Expiry?.ToString("dd/MM/yyyy")??"Chưa xác định");
-            detail.DataSource=table;detail.Columns["Giá vốn"]!.DefaultCellStyle.Format="#,0.##";detail.Columns["Thành tiền"]!.DefaultCellStyle.Format="#,0.##";
-            ui.Controls.Add(detail,0,3);form.ShowDialog(FindForm());
+            ui.Controls.Add(detail,0,3);
+            detail.BindingContext=form.BindingContext;
+            detail.DataSource=table;
+
+            if(detail.Columns.Contains("Giá vốn"))
+                detail.Columns["Giá vốn"]!.DefaultCellStyle.Format="#,0.##";
+
+            if(detail.Columns.Contains("Thành tiền"))
+                detail.Columns["Thành tiền"]!.DefaultCellStyle.Format="#,0.##";
+
+            form.ShowDialog(FindForm());
         }catch(Exception ex){FormsUi.Error(ex);}
     }
     private void CancelReceipt() {
