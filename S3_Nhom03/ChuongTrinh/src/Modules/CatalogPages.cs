@@ -16,7 +16,7 @@ public sealed class CatalogPage : UserControl
     public CatalogPage(Account a, bool isProducts)
     {
         account = a; products = isProducts; Dock = DockStyle.Fill; BackColor = Theme.Background;
-        if (products) delete.Text = "Xóa / Ẩn";
+        delete.Text = products ? "Xóa / Ẩn" : "Ẩn";
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 3, Padding = new Padding(14), ColumnCount = 1 };
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 65));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 88));
@@ -139,12 +139,12 @@ public sealed class CatalogPage : UserControl
         var row = Selected(); if (row is null) { MessageBox.Show("Chọn một dòng trước."); return; }
         string confirmation = products
             ? $"Xác nhận xóa hoặc ẩn sản phẩm \"{row["Tên sản phẩm"]}\"?"
-            : "Xác nhận xóa/ẩn mục đang chọn?";
+            : $"Xác nhận ẩn danh mục \"{row["Tên danh mục"]}\"?";
         if (MessageBox.Show(confirmation, "Xác nhận", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         try
         {
             int id = Convert.ToInt32(row[products ? "Mã SP" : "Mã DM"]);
-            string text = products ? CatalogService.DeleteProduct(account, id) : CatalogService.DeleteCategory(account, id);
+            string text = products ? CatalogService.DeleteProduct(account, id) : CatalogService.HideCategory(account, id);
             MessageBox.Show(text, "Kết quả"); Reload();
         }
         catch (Exception ex) { FormsUi.Error(ex); }

@@ -147,48 +147,51 @@ public static class CatalogService
                 return newId;
             });
         }
-        else if (Db.Run("UPDATE DanhMuc SET TenDM=@n,MoTa=@m,TT=@t WHERE MaDM=@id", Db.P("@n", name), Db.P("@m", description), Db.P("@t", status), Db.P("@id", id)) == 0)
-            throw new InvalidOperationException("Danh mục không còn tồn tại.");
+        else
+        {
+            Db.Transaction((conn, tx) =>
+            {
+                var current = Db.CommandScalar(conn, tx,
+                    "SELECT TT FROM dbo.DanhMuc WITH (UPDLOCK,HOLDLOCK) WHERE MaDM=@id", Db.P("@id", id));
+                if (current is null)
+                    throw new InvalidOperationException("Danh mục không còn tồn tại.");
+                if (status == "Ngừng dùng")
+                    EnsureCategoryEmpty(conn, tx, id.Value);
+                if (Db.CommandRun(conn, tx,
+                    "UPDATE DanhMuc SET TenDM=@n,MoTa=@m,TT=@t WHERE MaDM=@id",
+                    Db.P("@n", name), Db.P("@m", description), Db.P("@t", status), Db.P("@id", id)) != 1)
+                    throw new InvalidOperationException("Danh mục không còn tồn tại.");
+                return true;
+            });
+        }
     }
 
-    public static string DeleteCategory(Account a, int id)
+    private static void EnsureCategoryEmpty(Microsoft.Data.SqlClient.SqlConnection conn,
+        Microsoft.Data.SqlClient.SqlTransaction tx, int id)
+    {
+        long count = Convert.ToInt64(Db.CommandScalar(conn, tx,
+            "SELECT COUNT_BIG(*) FROM dbo.SanPham WITH (UPDLOCK,HOLDLOCK) WHERE MaDM=@id",
+            Db.P("@id", id)));
+        if (count > 0)
+            throw new InvalidOperationException("Không thể ẩn danh mục vì vẫn còn sản phẩm liên kết.");
+    }
+
+    public static string HideCategory(Account a, int id)
     {
         Demand(a);
-
         return Db.Transaction((conn, tx) =>
         {
-            int count = Convert.ToInt32(
-                Db.CommandScalar(conn, tx,
-                    @"SELECT COUNT(*)
-                  FROM SanPham
-                  WHERE MaDM = @id",
-                    Db.P("@id", id)));
-
-            if (count > 0)
-            {
-                int updated = Db.CommandRun(conn, tx,
-                    @"UPDATE DanhMuc
-                  SET TT = N'Ngừng dùng'
-                  WHERE MaDM = @id",
-                    Db.P("@id", id));
-
-                if (updated != 1)
-                    throw new InvalidOperationException(
-                        "Danh mục không còn tồn tại.");
-
-                return "Danh mục đã có sản phẩm nên được chuyển sang Ngừng dùng.";
-            }
-
-            int deleted = Db.CommandRun(conn, tx,
-                @"DELETE FROM DanhMuc
-              WHERE MaDM = @id",
-                Db.P("@id", id));
-
-            if (deleted != 1)
-                throw new InvalidOperationException(
-                    "Danh mục không còn tồn tại.");
-
-            return "Đã xóa danh mục chưa có sản phẩm.";
+            var status = Db.CommandScalar(conn, tx,
+                "SELECT TT FROM dbo.DanhMuc WITH (UPDLOCK,HOLDLOCK) WHERE MaDM=@id", Db.P("@id", id));
+            if (status is null)
+                throw new InvalidOperationException("Danh mục không còn tồn tại.");
+            EnsureCategoryEmpty(conn, tx, id);
+            if (Convert.ToString(status) == "Ngừng dùng")
+                return "Danh mục đã ở trạng thái Ngừng dùng.";
+            if (Db.CommandRun(conn, tx,
+                "UPDATE dbo.DanhMuc SET TT=N'Ngừng dùng' WHERE MaDM=@id", Db.P("@id", id)) != 1)
+                throw new InvalidOperationException("Danh mục không còn tồn tại.");
+            return "Ẩn danh mục thành công.";
         });
     }
 
@@ -216,9 +219,11 @@ public static class CatalogService
         if (p.Image.Length > 255) throw new ArgumentException("Đường dẫn hình ảnh tối đa 255 ký tự.");
         if (p.Status is not ("Đang bán" or "Ẩn"))
             throw new ArgumentException("Trạng thái không hợp lệ.");
-        int validCategory = Convert.ToInt32(Db.Scalar(
+        Db.Transaction((conn, tx) =>
+        {
+            int validCategory = Convert.ToInt32(Db.CommandScalar(conn, tx,
     @"SELECT COUNT(*)
-      FROM DanhMuc
+      FROM dbo.DanhMuc WITH (UPDLOCK,HOLDLOCK)
       WHERE MaDM = @categoryId
         AND (
             TT = N'Đang dùng'
@@ -235,22 +240,24 @@ public static class CatalogService
     Db.P("@productId", p.Id)
 ));
 
-        if (validCategory == 0)
-            throw new ArgumentException(
-                "Danh mục không tồn tại hoặc đã ngừng dùng.");
-        const string values = "TenSP=@n,MaDM=@dm,HinhAnh=@h,ThanhPhan=@tp,MoTa=@m,TrongLuong=@w,GiaBan=@g,HSD=@hs,NguongTon=@nt,TT=@tt";
-        const string valuesNoThreshold = "TenSP=@n,MaDM=@dm,HinhAnh=@h,ThanhPhan=@tp,MoTa=@m,TrongLuong=@w,GiaBan=@g,HSD=@hs,TT=@tt";
-        var args = new[]{Db.P("@n",name),Db.P("@dm",p.CategoryId),Db.P("@h",NullIfEmpty(p.Image)),Db.P("@tp",NullIfEmpty(p.Ingredients)),
-            Db.P("@m",NullIfEmpty(p.Description)),Db.P("@w",p.Weight),Db.P("@g",p.Price),Db.P("@hs",p.ShelfLife),Db.P("@nt",p.LowStock),Db.P("@tt",p.Status),Db.P("@id",p.Id)};
-        if (p.Id is null)
-        {
-            if (a.Role == "Admin")
-                Db.Run("INSERT INTO SanPham(TenSP,MaDM,HinhAnh,ThanhPhan,MoTa,TrongLuong,GiaBan,HSD,NguongTon,TT) VALUES(@n,@dm,@h,@tp,@m,@w,@g,@hs,@nt,@tt)", args);
-            else
-                Db.Run("INSERT INTO SanPham(TenSP,MaDM,HinhAnh,ThanhPhan,MoTa,TrongLuong,GiaBan,HSD,TT) VALUES(@n,@dm,@h,@tp,@m,@w,@g,@hs,@tt)", args);
-        }
-        else if (Db.Run("UPDATE SanPham SET " + (a.Role == "Admin" ? values : valuesNoThreshold) + " WHERE MaSP=@id", args) != 1)
-            throw new InvalidOperationException("Sản phẩm không còn tồn tại.");
+            if (validCategory == 0)
+                throw new ArgumentException(
+                    "Danh mục không tồn tại hoặc đã ngừng dùng.");
+            const string values = "TenSP=@n,MaDM=@dm,HinhAnh=@h,ThanhPhan=@tp,MoTa=@m,TrongLuong=@w,GiaBan=@g,HSD=@hs,NguongTon=@nt,TT=@tt";
+            const string valuesNoThreshold = "TenSP=@n,MaDM=@dm,HinhAnh=@h,ThanhPhan=@tp,MoTa=@m,TrongLuong=@w,GiaBan=@g,HSD=@hs,TT=@tt";
+            var args = new[]{Db.P("@n",name),Db.P("@dm",p.CategoryId),Db.P("@h",NullIfEmpty(p.Image)),Db.P("@tp",NullIfEmpty(p.Ingredients)),
+                Db.P("@m",NullIfEmpty(p.Description)),Db.P("@w",p.Weight),Db.P("@g",p.Price),Db.P("@hs",p.ShelfLife),Db.P("@nt",p.LowStock),Db.P("@tt",p.Status),Db.P("@id",p.Id)};
+            if (p.Id is null)
+            {
+                if (a.Role == "Admin")
+                    Db.CommandRun(conn, tx, "INSERT INTO SanPham(TenSP,MaDM,HinhAnh,ThanhPhan,MoTa,TrongLuong,GiaBan,HSD,NguongTon,TT) VALUES(@n,@dm,@h,@tp,@m,@w,@g,@hs,@nt,@tt)", args);
+                else
+                    Db.CommandRun(conn, tx, "INSERT INTO SanPham(TenSP,MaDM,HinhAnh,ThanhPhan,MoTa,TrongLuong,GiaBan,HSD,TT) VALUES(@n,@dm,@h,@tp,@m,@w,@g,@hs,@tt)", args);
+            }
+            else if (Db.CommandRun(conn, tx, "UPDATE SanPham SET " + (a.Role == "Admin" ? values : valuesNoThreshold) + " WHERE MaSP=@id", args) != 1)
+                throw new InvalidOperationException("Sản phẩm không còn tồn tại.");
+            return true;
+        });
     }
     private static object? NullIfEmpty(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
     public static string DeleteProduct(Account a, int id)
